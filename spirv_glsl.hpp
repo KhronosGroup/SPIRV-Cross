@@ -965,6 +965,18 @@ protected:
 		return (options.es && options.version < 300) || (!options.es && options.version < 130);
 	}
 
+	inline bool is_mesh_model(spv::ExecutionModel model) const
+	{
+		return model == spv::ExecutionModelMeshEXT || model == spv::ExecutionModelMeshNV;
+	}
+
+	inline bool is_task_model(spv::ExecutionModel model) const
+	{
+		return model == spv::ExecutionModelTaskEXT || model == spv::ExecutionModelTaskNV;
+	}
+
+	bool is_mesh_nv() const;
+
 	inline bool is_legacy_es() const
 	{
 		return options.es && options.version < 300;

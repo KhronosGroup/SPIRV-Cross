@@ -1,0 +1,15 @@
+#version 450
+#extension GL_EXT_mesh_shader : require
+layout(local_size_x_id = 3) in;
+layout(constant_id = 4) const uint N = 2;
+layout(points, max_vertices = 4, max_primitives = 4) out;
+
+void main()
+{
+	SetMeshOutputsEXT(N, N);
+	if (gl_LocalInvocationIndex < N)
+	{
+		gl_MeshVerticesEXT[gl_LocalInvocationIndex].gl_Position = vec4(float(gl_WorkGroupSize.x), 0.0, 0.0, 1.0);
+		gl_PrimitivePointIndicesEXT[gl_LocalInvocationIndex] = gl_LocalInvocationIndex;
+	}
+}

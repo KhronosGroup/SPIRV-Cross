@@ -1,0 +1,17 @@
+#version 450
+#extension GL_EXT_mesh_shader : require
+layout(local_size_x = 2, local_size_y = 1, local_size_z = 1) in;
+
+struct Payload
+{
+    uint values[2];
+};
+
+taskPayloadSharedEXT Payload payload;
+
+void main()
+{
+    payload.values[gl_LocalInvocationIndex] = gl_LocalInvocationIndex;
+    EmitMeshTasksEXT(1u, 1u, 1u);
+}
+
