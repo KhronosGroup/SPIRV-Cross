@@ -548,9 +548,16 @@ void CompilerGLSL::find_static_extensions()
 	case ExecutionModelTaskEXT:
 		if (options.es || options.version < 450)
 			SPIRV_CROSS_THROW("Mesh shaders require GLSL 450 or above.");
-		if (!options.vulkan_semantics)
-			SPIRV_CROSS_THROW("Mesh shaders require Vulkan semantics.");
 		require_extension_internal("GL_EXT_mesh_shader");
+		break;
+
+	case ExecutionModelMeshNV:
+	case ExecutionModelTaskNV:
+		if (options.vulkan_semantics)
+			SPIRV_CROSS_THROW("NV mesh shaders are not supported with Vulkan semantics, use EXT mesh shaders.");
+		if (options.es || options.version < 450)
+			SPIRV_CROSS_THROW("Mesh shaders require GLSL 450 or above.");
+		require_extension_internal("GL_NV_mesh_shader");
 		break;
 
 	default:
@@ -1297,6 +1304,8 @@ void CompilerGLSL::emit_header()
 	case ExecutionModelGLCompute:
 	case ExecutionModelTaskEXT:
 	case ExecutionModelMeshEXT:
+	case ExecutionModelTaskNV:
+	case ExecutionModelMeshNV:
 	{
 		if (execution.workgroup_size.constant != 0 || execution.flags.get(ExecutionModeLocalSizeId))
 		{
@@ -1316,7 +1325,7 @@ void CompilerGLSL::emit_header()
 			inputs.push_back(join("local_size_z = ", execution.workgroup_size.z));
 		}
 
-		if (execution.model == ExecutionModelMeshEXT)
+		if (is_mesh_model(execution.model))
 		{
 			outputs.push_back(join("max_vertices = ", execution.output_vertices));
 			outputs.push_back(join("max_primitives = ", execution.output_primitives));
@@ -1512,8 +1521,26 @@ string CompilerGLSL::to_interpolation_qualifiers(const Bitset &flags)
 		res += "invariant ";
 	if (flags.get(DecorationPerPrimitiveEXT))
 	{
-		res += "perprimitiveEXT ";
-		require_extension_internal("GL_EXT_mesh_shader");
+		if (is_mesh_nv())
+		{
+			res += "perprimitiveNV ";
+			require_extension_internal("GL_NV_mesh_shader");
+		}
+		else
+		{
+			res += "perprimitiveEXT ";
+			require_extension_internal("GL_EXT_mesh_shader");
+		}
+	}
+	if (flags.get(DecorationPerViewNV))
+	{
+		res += "perviewNV ";
+		require_extension_internal("GL_NV_mesh_shader");
+	}
+	if (flags.get(DecorationPerTaskNV))
+	{
+		res += "taskNV ";
+		require_extension_internal("GL_NV_mesh_shader");
 	}
 
 	if (flags.get(DecorationExplicitInterpAMD))
@@ -1608,7 +1635,8 @@ string CompilerGLSL::layout_for_member(const SPIRType &type, uint32_t index)
 	if (has_extended_decoration(type.self, SPIRVCrossDecorationExplicitOffset) &&
 	    dec.decoration_flags.get(DecorationOffset))
 		attr.push_back(join("offset = ", dec.offset));
-	else if (type.storage == StorageClassOutput && dec.decoration_flags.get(DecorationOffset))
+	else if (type.storage == StorageClassOutput && dec.decoration_flags.get(DecorationOffset) &&
+	         !is_task_model(get_execution_model()) && !is_mesh_model(get_execution_model()))
 		attr.push_back(join("xfb_offset = ", dec.offset));
 
 	if (attr.empty())
@@ -3125,7 +3153,9 @@ void CompilerGLSL::emit_interface_block(const SPIRVariable &var)
 			if (has_decoration(var.self, DecorationPatch))
 				block_qualifier = "patch ";
 			else if (has_decoration(var.self, DecorationPerPrimitiveEXT))
-				block_qualifier = "perprimitiveEXT ";
+				block_qualifier = is_mesh_nv() ? "perprimitiveNV " : "perprimitiveEXT ";
+			else if (has_decoration(var.self, DecorationPerTaskNV))
+				block_qualifier = "taskNV ";
 			else if (has_decoration(var.self, DecorationPerVertexKHR))
 				block_qualifier = "pervertexEXT ";
 			else
@@ -3571,14 +3601,14 @@ bool CompilerGLSL::should_force_emit_builtin_block(StorageClass storage)
 
 	// If we're declaring clip/cull planes with control points we need to force block declaration.
 	if ((get_execution_model() == ExecutionModelTessellationControl ||
-	     get_execution_model() == ExecutionModelMeshEXT) &&
+	     is_mesh_model(get_execution_model())) &&
 	    (clip_distance_count || cull_distance_count))
 	{
 		should_force = true;
 	}
 
 	// Either glslang bug or oversight, but global invariant position does not work in mesh shaders.
-	if (get_execution_model() == ExecutionModelMeshEXT && position_invariant)
+	if (is_mesh_model(get_execution_model()) && position_invariant)
 		should_force = true;
 
 	return should_force;
@@ -3592,7 +3622,21 @@ void CompilerGLSL::fixup_implicit_builtin_block_names(ExecutionModel model)
 		if ((var.storage == StorageClassOutput || var.storage == StorageClassInput) && block &&
 		    is_builtin_variable(var))
 		{
-			if (model != ExecutionModelMeshEXT)
+			if (model == ExecutionModelMeshNV)
+			{
+				auto flags = get_buffer_block_flags(var.self);
+				if (flags.get(DecorationPerPrimitiveEXT))
+				{
+					set_name(var.self, "gl_MeshPrimitivesNV");
+					set_name(type.self, "gl_MeshPerPrimitiveNV");
+				}
+				else
+				{
+					set_name(var.self, "gl_MeshVerticesNV");
+					set_name(type.self, "gl_MeshPerVertexNV");
+				}
+			}
+			else if (model != ExecutionModelMeshEXT)
 			{
 				// Make sure the array has a supported name in the code.
 				if (var.storage == StorageClassOutput)
@@ -3651,10 +3695,16 @@ void CompilerGLSL::emit_declared_builtin_block(StorageClass storage, ExecutionMo
 	uint32_t xfb_stride = 0, xfb_buffer = 0, geom_stream = 0;
 	std::unordered_map<uint32_t, uint32_t> builtin_xfb_offsets;
 
-	const auto builtin_is_per_vertex_set = [](BuiltIn builtin) -> bool {
+	const auto builtin_is_per_vertex_set = [&](BuiltIn builtin) -> bool {
+		if (model == ExecutionModelMeshNV && storage == StorageClassOutput &&
+		    (builtin == BuiltInPositionPerViewNV || builtin == BuiltInClipDistancePerViewNV ||
+		     builtin == BuiltInCullDistancePerViewNV))
+			return true;
 		return builtin == BuiltInPosition || builtin == BuiltInPointSize ||
 			builtin == BuiltInClipDistance || builtin == BuiltInCullDistance;
 	};
+	uint32_t clip_distance_per_view_size = 0;
+	uint32_t cull_distance_per_view_size = 0;
 
 	ir.for_each_typed_id<SPIRVariable>([&](uint32_t, SPIRVariable &var) {
 		auto &type = this->get<SPIRType>(var.basetype);
@@ -3673,6 +3723,10 @@ void CompilerGLSL::emit_declared_builtin_block(StorageClass storage, ExecutionMo
 						cull_distance_size = to_array_size_literal(this->get<SPIRType>(type.member_types[index]));
 					else if (m.builtin_type == BuiltInClipDistance)
 						clip_distance_size = to_array_size_literal(this->get<SPIRType>(type.member_types[index]));
+					else if (m.builtin_type == BuiltInCullDistancePerViewNV)
+						cull_distance_per_view_size = to_array_size_literal(this->get<SPIRType>(type.member_types[index]), 0);
+					else if (m.builtin_type == BuiltInClipDistancePerViewNV)
+						clip_distance_per_view_size = to_array_size_literal(this->get<SPIRType>(type.member_types[index]), 0);
 
 					if (is_block_builtin(m.builtin_type) && m.decoration_flags.get(DecorationOffset))
 					{
@@ -3811,6 +3865,8 @@ void CompilerGLSL::emit_declared_builtin_block(StorageClass storage, ExecutionMo
 
 		if (model == ExecutionModelMeshEXT)
 			statement("out gl_MeshPerVertexEXT");
+		else if (model == ExecutionModelMeshNV)
+			statement("out gl_MeshPerVertexNV");
 		else if (!attr.empty())
 			statement("layout(", merge(attr), ") out gl_PerVertex");
 		else
@@ -3864,8 +3920,15 @@ void CompilerGLSL::emit_declared_builtin_block(StorageClass storage, ExecutionMo
 			statement("float gl_CullDistance[", cull_distance_size, "];");
 	}
 
+	if (emitted_builtins.get(BuiltInPositionPerViewNV))
+		statement("perviewNV vec4 gl_PositionPerViewNV[];");
+	if (emitted_builtins.get(BuiltInClipDistancePerViewNV))
+		statement("perviewNV float gl_ClipDistancePerViewNV[][", clip_distance_per_view_size, "];");
+	if (emitted_builtins.get(BuiltInCullDistancePerViewNV))
+		statement("perviewNV float gl_CullDistancePerViewNV[][", cull_distance_per_view_size, "];");
+
 	bool builtin_array = model == ExecutionModelTessellationControl ||
-	                     (model == ExecutionModelMeshEXT && storage == StorageClassOutput) ||
+	                     (is_mesh_model(model) && storage == StorageClassOutput) ||
 	                     (model == ExecutionModelGeometry && storage == StorageClassInput) ||
 	                     (model == ExecutionModelTessellationEvaluation && storage == StorageClassInput);
 
@@ -3874,6 +3937,8 @@ void CompilerGLSL::emit_declared_builtin_block(StorageClass storage, ExecutionMo
 		const char *instance_name;
 		if (model == ExecutionModelMeshEXT)
 			instance_name = "gl_MeshVerticesEXT"; // Per primitive is never synthesized.
+		else if (model == ExecutionModelMeshNV)
+			instance_name = "gl_MeshVerticesNV";
 		else
 			instance_name = storage == StorageClassInput ? "gl_in" : "gl_out";
 
@@ -3922,6 +3987,7 @@ void CompilerGLSL::emit_resources()
 	case ExecutionModelTessellationControl:
 	case ExecutionModelTessellationEvaluation:
 	case ExecutionModelMeshEXT:
+	case ExecutionModelMeshNV:
 		fixup_implicit_builtin_block_names(execution.model);
 		break;
 
@@ -3946,6 +4012,7 @@ void CompilerGLSL::emit_resources()
 
 		case ExecutionModelVertex:
 		case ExecutionModelMeshEXT:
+		case ExecutionModelMeshNV:
 			emit_declared_builtin_block(StorageClassOutput, execution.model);
 			global_invariant_position = false;
 			break;
@@ -4017,7 +4084,9 @@ void CompilerGLSL::emit_resources()
 	emitted = false;
 
 	SmallVector<ConstantID, 3> spec_const_dependencies;
-	bool legacy_spec_constant_workgroup = execution.model == ExecutionModelGLCompute && !options.vulkan_semantics &&
+	bool compute_like = execution.model == ExecutionModelGLCompute || is_task_model(execution.model) ||
+	                    is_mesh_model(execution.model);
+	bool legacy_spec_constant_workgroup = compute_like && !options.vulkan_semantics &&
 	                                      (execution.workgroup_size.constant != 0 || execution.flags.get(
 		                                       ExecutionModeLocalSizeId));
 	if (legacy_spec_constant_workgroup)
@@ -10964,6 +11033,32 @@ string CompilerGLSL::builtin_to_glsl(BuiltIn builtin, StorageClass storage)
 	case BuiltInCullPrimitiveEXT:
 		return "gl_CullPrimitiveEXT";
 
+	case BuiltInTaskCountNV:
+		return "gl_TaskCountNV";
+	case BuiltInPrimitiveCountNV:
+		return "gl_PrimitiveCountNV";
+	case BuiltInPrimitiveIndicesNV:
+		return "gl_PrimitiveIndicesNV";
+	case BuiltInMeshViewCountNV:
+		return "gl_MeshViewCountNV";
+	case BuiltInMeshViewIndicesNV:
+		return "gl_MeshViewIndicesNV";
+	case BuiltInPositionPerViewNV:
+		return "gl_PositionPerViewNV";
+	case BuiltInClipDistancePerViewNV:
+		return "gl_ClipDistancePerViewNV";
+	case BuiltInCullDistancePerViewNV:
+		return "gl_CullDistancePerViewNV";
+	case BuiltInLayerPerViewNV:
+		return "gl_LayerPerViewNV";
+	case BuiltInViewportMaskPerViewNV:
+		return "gl_ViewportMaskPerViewNV";
+	case BuiltInViewportMaskNV:
+		if (options.es)
+			SPIRV_CROSS_THROW("ViewportMaskNV is not supported in ESSL.");
+		require_extension_internal("GL_NV_viewport_array2");
+		return "gl_ViewportMask";
+
 	case BuiltInHitTriangleVertexPositionsKHR:
 	{
 		if (!options.vulkan_semantics)
@@ -11281,7 +11376,9 @@ string CompilerGLSL::access_chain_internal(uint32_t base, const uint32_t *indice
 				// to be able to access certain builtins as arrays.
 				// Similar concerns apply for mesh shaders where we have to redirect to gl_MeshVerticesEXT or MeshPrimitivesEXT.
 				auto builtin = ir.meta[base].decoration.builtin_type;
-				bool mesh_shader = get_execution_model() == ExecutionModelMeshEXT;
+				bool mesh_shader = is_mesh_model(get_execution_model());
+				const char *vertices = get_execution_model() == ExecutionModelMeshNV ? "gl_MeshVerticesNV[" : "gl_MeshVerticesEXT[";
+				const char *primitives = get_execution_model() == ExecutionModelMeshNV ? "gl_MeshPrimitivesNV[" : "gl_MeshPrimitivesEXT[";
 
 				chain_is_builtin = true;
 				chained_builtin = builtin;
@@ -11299,7 +11396,7 @@ string CompilerGLSL::access_chain_internal(uint32_t base, const uint32_t *indice
 				case BuiltInPosition:
 				case BuiltInPointSize:
 					if (mesh_shader)
-						expr = join("gl_MeshVerticesEXT[", to_expression(index, register_expression_read), "].", expr);
+						expr = join(vertices, to_expression(index, register_expression_read), "].", expr);
 					else if (var->storage == StorageClassInput)
 						expr = join("gl_in[", to_expression(index, register_expression_read), "].", expr);
 					else if (var->storage == StorageClassOutput)
@@ -11314,7 +11411,7 @@ string CompilerGLSL::access_chain_internal(uint32_t base, const uint32_t *indice
 				case BuiltInCullPrimitiveEXT:
 				case BuiltInPrimitiveShadingRateKHR:
 					if (mesh_shader)
-						expr = join("gl_MeshPrimitivesEXT[", to_expression(index, register_expression_read), "].", expr);
+						expr = join(primitives, to_expression(index, register_expression_read), "].", expr);
 					else
 						append_index(index, is_literal, false);
 					break;
@@ -11366,7 +11463,7 @@ string CompilerGLSL::access_chain_internal(uint32_t base, const uint32_t *indice
 
 			if (var && has_decoration(var->self, DecorationBuiltIn) &&
 			    get_decoration(var->self, DecorationBuiltIn) == BuiltInPosition &&
-			    get_execution_model() == ExecutionModelMeshEXT)
+			    is_mesh_model(get_execution_model()))
 			{
 				access_meshlet_position_y = true;
 			}
@@ -11434,7 +11531,7 @@ string CompilerGLSL::access_chain_internal(uint32_t base, const uint32_t *indice
 					else
 						expr = builtin_to_glsl(builtin, type->storage);
 
-					if (builtin == BuiltInPosition && get_execution_model() == ExecutionModelMeshEXT)
+					if (builtin == BuiltInPosition && is_mesh_model(get_execution_model()))
 					{
 						access_meshlet_position_y = true;
 					}
@@ -16694,6 +16791,11 @@ void CompilerGLSL::emit_instruction(const Instruction &instruction)
 		statement("SetMeshOutputsEXT(", to_unpacked_expression(ops[0]), ", ", to_unpacked_expression(ops[1]), ");");
 		break;
 
+	case OpWritePackedPrimitiveIndices4x8NV:
+		statement("writePackedPrimitiveIndices4x8NV(", to_unpacked_expression(ops[0]), ", ",
+		          to_unpacked_expression(ops[1]), ");");
+		break;
+
 	case OpReadClockKHR:
 	{
 		auto &type = get<SPIRType>(ops[0]);
@@ -17353,6 +17455,12 @@ void CompilerGLSL::fixup_io_block_patch_primitive_qualifiers(const SPIRVariable 
 				do_promote_decoration = true;
 				break;
 			}
+			else if (has_member_decoration(type.self, i, DecorationPerTaskNV))
+			{
+				promoted_decoration = DecorationPerTaskNV;
+				do_promote_decoration = true;
+				break;
+			}
 		}
 
 		if (do_promote_decoration)
@@ -17434,7 +17542,7 @@ string CompilerGLSL::argument_decl(const SPIRFunction::Parameter &arg)
 		// but DXC does not like inout for mesh blocks, so workaround that. out is technically not correct,
 		// but it works in practice due to legalization. It's ... not great, but you gotta do what you gotta do.
 		// GLSL will never hit this case since it's not valid.
-		if (type.storage == StorageClassOutput && get_execution_model() == ExecutionModelMeshEXT &&
+		if (type.storage == StorageClassOutput && is_mesh_model(get_execution_model()) &&
 		    has_decoration(type.self, DecorationBlock) && is_builtin_type(type) && arg.write_count)
 		{
 			direction = "out ";
@@ -17597,7 +17705,7 @@ string CompilerGLSL::to_array_size(const SPIRType &type, uint32_t index)
 		return "";
 }
 
-string CompilerGLSL::type_to_array_glsl(const SPIRType &type, uint32_t)
+string CompilerGLSL::type_to_array_glsl(const SPIRType &type, uint32_t variable_id)
 {
 	if (type.pointer && type.storage == StorageClassPhysicalStorageBuffer && type.basetype != SPIRType::Struct)
 	{
@@ -17633,11 +17741,23 @@ string CompilerGLSL::type_to_array_glsl(const SPIRType &type, uint32_t)
 				                  "options.flatten_multidimensional_arrays to true.");
 		}
 
+		// The view dimension of a per-view output is the implementation's view count, which SPIR-V cannot know,
+		// so leave it for the compiler to size.
+		uint32_t view_dimension = UINT32_MAX;
+		if (variable_id && get_execution_model() == ExecutionModelMeshNV && type.array.size() >= 2 &&
+		    has_decoration(variable_id, DecorationPerViewNV))
+		{
+			auto *var = maybe_get<SPIRVariable>(variable_id);
+			if (var && var->storage == StorageClassOutput)
+				view_dimension = uint32_t(type.array.size()) - 2;
+		}
+
 		string res;
 		for (auto i = uint32_t(type.array.size()); i; i--)
 		{
 			res += "[";
-			res += to_array_size(type, i - 1);
+			if (i - 1 != view_dimension)
+				res += to_array_size(type, i - 1);
 			res += "]";
 		}
 		return res;
@@ -20285,6 +20405,11 @@ void CompilerGLSL::cast_from_variable_load(uint32_t source_id, std::string &expr
 	case BuiltInPrimitiveTriangleIndicesEXT:
 	case BuiltInPrimitiveLineIndicesEXT:
 	case BuiltInPrimitivePointIndicesEXT:
+	case BuiltInTaskCountNV:
+	case BuiltInPrimitiveCountNV:
+	case BuiltInPrimitiveIndicesNV:
+	case BuiltInMeshViewCountNV:
+	case BuiltInMeshViewIndicesNV:
 		expected_type = SPIRType::UInt;
 		break;
 
@@ -21522,4 +21647,17 @@ string CompilerGLSL::construct_function_attributes(const SPIRFunction &func, boo
 		function_attributes += "]]\n";
 
 	return function_attributes;
+}
+
+bool CompilerGLSL::is_mesh_nv() const
+{
+	auto model = get_execution_model();
+	if (model == ExecutionModelMeshNV || model == ExecutionModelTaskNV)
+		return true;
+	if (model != ExecutionModelFragment)
+		return false;
+	// A fragment shader names per-primitive inputs after the mesh extension the module declares
+	auto &caps = ir.declared_capabilities;
+	return std::find(caps.begin(), caps.end(), CapabilityMeshShadingNV) != caps.end() &&
+	       std::find(caps.begin(), caps.end(), CapabilityMeshShadingEXT) == caps.end();
 }

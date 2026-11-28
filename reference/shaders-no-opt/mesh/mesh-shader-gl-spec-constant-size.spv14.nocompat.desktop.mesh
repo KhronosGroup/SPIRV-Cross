@@ -1,0 +1,24 @@
+#version 450
+#extension GL_EXT_mesh_shader : require
+layout(max_vertices = 4, max_primitives = 4, points) out;
+
+#ifndef SPIRV_CROSS_CONSTANT_ID_4
+#define SPIRV_CROSS_CONSTANT_ID_4 2u
+#endif
+const uint N = SPIRV_CROSS_CONSTANT_ID_4;
+#ifndef SPIRV_CROSS_CONSTANT_ID_3
+#define SPIRV_CROSS_CONSTANT_ID_3 1u
+#endif
+layout(local_size_x = SPIRV_CROSS_CONSTANT_ID_3, local_size_y = 1, local_size_z = 1) in;
+
+
+void main()
+{
+    SetMeshOutputsEXT(N, N);
+    if (gl_LocalInvocationIndex < N)
+    {
+        gl_MeshVerticesEXT[gl_LocalInvocationIndex].gl_Position = vec4(float(gl_WorkGroupSize.x), 0.0, 0.0, 1.0);
+        gl_PrimitivePointIndicesEXT[gl_LocalInvocationIndex] = gl_LocalInvocationIndex;
+    }
+}
+

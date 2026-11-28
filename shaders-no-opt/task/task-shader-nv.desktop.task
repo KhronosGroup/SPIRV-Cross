@@ -1,0 +1,24 @@
+#version 450
+#extension GL_NV_mesh_shader : require
+layout(local_size_x = 4) in;
+
+taskNV out Task
+{
+	uint base;
+	vec2 offsets[4];
+} td;
+
+layout(std430, binding = 0) buffer Counts
+{
+	uint count;
+} counts;
+
+void main()
+{
+	td.offsets[gl_LocalInvocationID.x] = vec2(gl_LocalInvocationID.x);
+	if (gl_LocalInvocationID.x == 0u)
+	{
+		td.base = counts.count + gl_MeshViewIndicesNV[gl_MeshViewCountNV - 1u];
+		gl_TaskCountNV = 2u;
+	}
+}

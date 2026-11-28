@@ -1,0 +1,55 @@
+#version 450
+#extension GL_NV_mesh_shader : require
+#extension GL_NV_viewport_array2 : require
+layout(local_size_x = 2, local_size_y = 1, local_size_z = 1) in;
+layout(max_vertices = 6, max_primitives = 2, triangles) out;
+
+out gl_MeshPerVertexNV
+{
+    vec4 gl_Position;
+    float gl_ClipDistance[2];
+    perviewNV float gl_CullDistancePerViewNV[][1];
+} gl_MeshVerticesNV[];
+
+taskNV in Task
+{
+    uint base;
+    vec2 offsets[4];
+} td;
+
+layout(location = 1) perviewNV out vec4 per_view[6][];
+layout(location = 0) out vec4 color[6];
+layout(location = 3) perprimitiveNV out uint prim[2];
+
+void main()
+{
+    uint i = gl_LocalInvocationID.x;
+    for (uint k = 0u; k < 3u; k++)
+    {
+        uint v = (i * 3u) + k;
+        gl_MeshVerticesNV[v].gl_Position = vec4(td.offsets[k], 0.0, 1.0);
+        gl_MeshVerticesNV[v].gl_ClipDistance[0] = 1.0;
+        gl_MeshVerticesNV[v].gl_ClipDistance[1] = 1.0;
+        for (uint w = 0u; w < gl_MeshViewCountNV; w++)
+        {
+            gl_MeshVerticesNV[v].gl_CullDistancePerViewNV[w][0] = 1.0;
+            per_view[v][w] = vec4(float(gl_MeshViewIndicesNV[w]));
+        }
+        color[v] = vec4(float(td.base));
+    }
+    if (i == 0u)
+    {
+        writePackedPrimitiveIndices4x8NV(0u, 50462976u);
+    }
+    else
+    {
+        gl_PrimitiveIndicesNV[4] = 4u;
+        gl_PrimitiveIndicesNV[5] = 5u;
+    }
+    prim[i] = i;
+    gl_MeshPrimitivesNV[i].gl_PrimitiveID = int(i);
+    gl_MeshPrimitivesNV[i].gl_LayerPerViewNV[0] = 0;
+    gl_MeshPrimitivesNV[i].gl_ViewportMask[0] = 1;
+    gl_PrimitiveCountNV = 2u;
+}
+
