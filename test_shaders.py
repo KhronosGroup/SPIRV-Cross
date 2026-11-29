@@ -356,6 +356,9 @@ def cross_compile_msl(shader, spirv, opt, iterations, paths):
         msl_args.append('2')
     if '.instance-relative-patch-id.' in shader:
         msl_args.append('--msl-instance-relative-patch-id')
+    if '.max-inline-growth.' in shader:
+        msl_args.append('--msl-max-inline-growth')
+        msl_args.append('64')
     if '.raw-tess-in.' in shader:
         msl_args.append('--msl-raw-buffer-tese-input')
     if '.for-tess.' in shader:

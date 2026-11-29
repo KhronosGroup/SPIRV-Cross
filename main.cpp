@@ -665,6 +665,7 @@ struct CLIArguments
 	bool msl_raw_buffer_tese_input = false;
 	bool msl_multi_patch_workgroup = false;
 	bool msl_instance_relative_patch_id = false;
+	uint32_t msl_max_inline_growth = UINT32_MAX;
 	bool msl_vertex_for_tessellation = false;
 	uint32_t msl_additional_fixed_sample_mask = 0xffffffff;
 	bool msl_arrayed_subpass_input = false;
@@ -1006,7 +1007,8 @@ static void print_help_msl()
 	                "\t[--msl-combined-sampler-suffix <suffix>]:\n\t\tUses a custom suffix for combined samplers.\n"
 	                "\t[--msl-disable-rasterization]:\n\t\tDisables rasterization and returns void from vertex-like entry points.\n"
 	                "\t[--msl-auto-disable-rasterization]:\n\t\tDisables rasterization if BuiltInPosition is not written.\n"
-	                "\t[--msl-default-point-size <size>]:\n\t\tApplies a default value if BuiltInPointSize is not written.\n");
+	                "\t[--msl-default-point-size <size>]:\n\t\tApplies a default value if BuiltInPointSize is not written.\n"
+	                "\t[--msl-max-inline-growth <count>]:\n\t\tEmit a function as noinline when force-inlining it at every call site would add more than <count> SPIR-V instructions.\n");
 	// clang-format on
 }
 
@@ -1296,6 +1298,7 @@ static string compile_iteration(const CLIArguments &args, std::vector<uint32_t> 
 		msl_opts.raw_buffer_tese_input = args.msl_raw_buffer_tese_input;
 		msl_opts.multi_patch_workgroup = args.msl_multi_patch_workgroup;
 		msl_opts.instance_relative_patch_id = args.msl_instance_relative_patch_id;
+		msl_opts.max_inline_growth = args.msl_max_inline_growth;
 		msl_opts.vertex_for_tessellation = args.msl_vertex_for_tessellation;
 		msl_opts.additional_fixed_sample_mask = args.msl_additional_fixed_sample_mask;
 		msl_opts.arrayed_subpass_input = args.msl_arrayed_subpass_input;
@@ -1921,6 +1924,8 @@ static int main_inner(int argc, char *argv[])
 	cbs.add("--msl-multi-patch-workgroup", [&args](CLIParser &) { args.msl_multi_patch_workgroup = true; });
 	cbs.add("--msl-instance-relative-patch-id",
 	        [&args](CLIParser &) { args.msl_instance_relative_patch_id = true; });
+	cbs.add("--msl-max-inline-growth",
+	        [&args](CLIParser &parser) { args.msl_max_inline_growth = parser.next_uint(); });
 	cbs.add("--msl-vertex-for-tessellation", [&args](CLIParser &) { args.msl_vertex_for_tessellation = true; });
 	cbs.add("--msl-additional-fixed-sample-mask",
 	        [&args](CLIParser &parser) { args.msl_additional_fixed_sample_mask = parser.next_hex_uint(); });
