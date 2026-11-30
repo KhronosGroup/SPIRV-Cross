@@ -3710,6 +3710,9 @@ void CompilerHLSL::emit_hlsl_tesc_entry_point()
 	// Without gl_InvocationID all invocations do the same, so replaying one of them is enough.
 	if (active_input_builtins.get(BuiltInInvocationId))
 	{
+		// Unrolled, the invocation ID is a constant in every replay, so code for other invocations folds away.
+		// DXC otherwise keeps the loop.
+		statement("[unroll]");
 		statement("for (int invocation = 0; invocation < ", output_points, "; invocation++)");
 		begin_scope();
 		emit_tesc_private_variable_resets();
