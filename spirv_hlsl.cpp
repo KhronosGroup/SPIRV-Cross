@@ -3576,6 +3576,36 @@ SmallVector<CompilerHLSL::TessControlPointIO> CompilerHLSL::tesc_control_point_i
 	return io;
 }
 
+// Every invocation of a hull shader starts with its own private variables. The invocations replayed by the
+// patch constant function share the statics, so initialized ones are set again before each of them.
+void CompilerHLSL::emit_tesc_private_variable_resets()
+{
+	for (auto global : global_variables)
+	{
+		auto &var = get<SPIRVariable>(global);
+		if (var.storage != StorageClassPrivate || is_hidden_variable(var, true) || variable_is_lut(var))
+			continue;
+
+		auto &type = get_variable_data_type(var);
+		string value;
+		if (var.initializer)
+			value = to_initializer_expression(var);
+		else if (options.force_zero_initialized_variables && !var.static_expression && type_can_zero_initialize(type))
+			value = to_zero_initialized_expression(get_variable_data_type_id(var));
+		else
+			continue;
+
+		// HLSL only accepts an initializer list in a declaration, not in an assignment.
+		if (!value.empty() && value.front() == '{')
+		{
+			auto temporary = get_unique_identifier();
+			statement(variable_decl(type, temporary), " = ", value, ";");
+			value = temporary;
+		}
+		statement(to_name(var.self), " = ", value, ";");
+	}
+}
+
 // A hull shader is two functions over the same statics. The control point function runs tesc_main()
 // for its own invocation and returns that output control point. The patch constant function sees all
 // output control points, so it loads them into gl_out[] first and then runs tesc_main() for every
@@ -3678,6 +3708,7 @@ void CompilerHLSL::emit_hlsl_tesc_entry_point()
 	}
 	statement("for (int invocation = 0; invocation < ", output_points, "; invocation++)");
 	begin_scope();
+	emit_tesc_private_variable_resets();
 	set_invocation_id("invocation");
 	statement(get_inner_entry_point_name(), "();");
 	end_scope();
