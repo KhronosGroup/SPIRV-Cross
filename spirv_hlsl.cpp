@@ -3609,9 +3609,9 @@ void CompilerHLSL::emit_tesc_private_variable_resets()
 // A hull shader is two functions over the same statics. The control point function runs tesc_main()
 // for its own invocation and returns that output control point. The patch constant function sees all
 // output control points, so it loads them into gl_out[] first and then runs tesc_main() for every
-// invocation; the tessellation factors and patch outputs written along the way are its result. Within
-// one invocation, reads of other output control points therefore only see final values in the patch
-// constant phase.
+// invocation (once if gl_InvocationID is not read); the tessellation factors and patch outputs written
+// along the way are its result. Within one invocation, reads of other output control points therefore
+// only see final values in the patch constant phase.
 void CompilerHLSL::emit_hlsl_tesc_entry_point()
 {
 	auto &execution = get_entry_point();
@@ -3707,12 +3707,18 @@ void CompilerHLSL::emit_hlsl_tesc_entry_point()
 			statement(cp.global, "[j]", cp.suffix, " = stage_output[j].", cp.member, ";");
 		end_scope();
 	}
-	statement("for (int invocation = 0; invocation < ", output_points, "; invocation++)");
-	begin_scope();
-	emit_tesc_private_variable_resets();
-	set_invocation_id("invocation");
-	statement(get_inner_entry_point_name(), "();");
-	end_scope();
+	// Without gl_InvocationID all invocations do the same, so replaying one of them is enough.
+	if (active_input_builtins.get(BuiltInInvocationId))
+	{
+		statement("for (int invocation = 0; invocation < ", output_points, "; invocation++)");
+		begin_scope();
+		emit_tesc_private_variable_resets();
+		set_invocation_id("invocation");
+		statement(get_inner_entry_point_name(), "();");
+		end_scope();
+	}
+	else
+		statement(get_inner_entry_point_name(), "();");
 
 	statement("SPIRV_Cross_PatchConstant patch_output;");
 	uint32_t outer = execution.flags.get(ExecutionModeQuads) ? 4 : execution.flags.get(ExecutionModeIsolines) ? 2 : 3;
