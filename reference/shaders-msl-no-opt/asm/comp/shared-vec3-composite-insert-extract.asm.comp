@@ -1,0 +1,80 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+template<typename T, uint Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+    
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+    
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+    
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+    
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+struct S
+{
+    spvUnsafeArray<spvUnsafeArray<packed_float3, 3>, 2> a;
+};
+
+constant S _22 = {};
+
+struct OutB
+{
+    float o[1];
+};
+
+constant uint3 gl_WorkGroupSize [[maybe_unused]] = uint3(64u, 1u, 1u);
+constant float3 _133 = {};
+
+kernel void main0(device OutB& outb [[buffer(0)]], uint gl_LocalInvocationIndex [[thread_index_in_threadgroup]])
+{
+    threadgroup spvUnsafeArray<S, 64> sh;
+    float _24 = float(gl_LocalInvocationIndex);
+    spvUnsafeArray<float3, 3> _127 = spvUnsafeArray<float3, 3>({ _133, _133, _133 });
+    spvUnsafeArray<float3, 3> _109 = spvUnsafeArray<float3, 3>({ float3(_24, _24 + 1.0, _24 + 2.0), _133, _133 });
+    spvUnsafeArray<spvUnsafeArray<float3, 3>, 2> _99 = spvUnsafeArray<spvUnsafeArray<float3, 3>, 2>({ _109, _127 });
+    S _44;
+    _44.a = spvUnsafeArray<spvUnsafeArray<packed_float3, 3>, 2>({ spvUnsafeArray<packed_float3, 3>({ _99[0][0], _99[0][1], _99[0][2] }), spvUnsafeArray<packed_float3, 3>({ _99[1][0], _99[1][1], _99[1][2] }) });
+    S _45;
+    _45.a[1] = spvUnsafeArray<packed_float3, 3>({ _109[0], _109[1], _109[2] });
+    sh[gl_LocalInvocationIndex] = S{ spvUnsafeArray<spvUnsafeArray<packed_float3, 3>, 2>({ spvUnsafeArray<packed_float3, 3>({ _99[0][0], _99[0][1], _99[0][2] }), spvUnsafeArray<packed_float3, 3>({ _99[1][0], _99[1][1], _99[1][2] }) }) };
+    sh[gl_LocalInvocationIndex] = _44;
+    sh[gl_LocalInvocationIndex] = _45;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    uint _52 = gl_LocalInvocationIndex ^ 1u;
+    outb.o[gl_LocalInvocationIndex] = (spvUnsafeArray<float3, 3>({ sh[_52].a[1][0], sh[_52].a[1][1], sh[_52].a[1][2] }))[0][0] + (spvUnsafeArray<spvUnsafeArray<float3, 3>, 2>({ spvUnsafeArray<float3, 3>({ sh[_52].a[0][0], sh[_52].a[0][1], sh[_52].a[0][2] }), spvUnsafeArray<float3, 3>({ sh[_52].a[1][0], sh[_52].a[1][1], sh[_52].a[1][2] }) }))[1][1][1];
+}
+

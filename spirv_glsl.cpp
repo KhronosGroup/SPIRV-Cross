@@ -5851,24 +5851,30 @@ void CompilerGLSL::reroll_composite_insert_extract(std::string &expr, const SPIR
 {
 	const SPIRType *remapped_bool_struct_type = nullptr;
 	const auto *obj_type = &composite_type;
+	bool is_packed = false;
 
-	if (backend.boolean_in_struct_remapped_type != SPIRType::Boolean && expression_type.basetype == SPIRType::Boolean)
+	for (uint32_t i = 0; i < count; i++)
 	{
-		for (uint32_t i = 0; i < count; i++)
+		if (is_array(*obj_type))
 		{
-			if (is_array(*obj_type))
-			{
-				obj_type = &get<SPIRType>(obj_type->parent_type);
-			}
-			else if (obj_type->basetype == SPIRType::Struct)
+			obj_type = &get<SPIRType>(obj_type->parent_type);
+		}
+		else if (obj_type->basetype == SPIRType::Struct)
+		{
+			if (backend.boolean_in_struct_remapped_type != SPIRType::Boolean &&
+				expression_type.basetype == SPIRType::Boolean)
 			{
 				remapped_bool_struct_type = obj_type;
-				obj_type = &get<SPIRType>(obj_type->member_types[chain[i]]);
 			}
-			else if (obj_type->parent_type)
-			{
-				obj_type = &get<SPIRType>(obj_type->parent_type);
-			}
+
+			if (has_extended_member_decoration(obj_type->self, chain[i], SPIRVCrossDecorationPhysicalTypePacked))
+				is_packed = true;
+
+			obj_type = &get<SPIRType>(obj_type->member_types[chain[i]]);
+		}
+		else if (obj_type->parent_type)
+		{
+			obj_type = &get<SPIRType>(obj_type->parent_type);
 		}
 	}
 
@@ -5876,7 +5882,7 @@ void CompilerGLSL::reroll_composite_insert_extract(std::string &expr, const SPIR
 	{
 		if (is_array(*obj_type))
 		{
-			expr = to_rerolled_array_expression(return_type, expr, *obj_type);
+			expr = to_rerolled_array_expression(return_type, expr, *obj_type, false, false);
 		}
 		else if (return_type.basetype == SPIRType::Struct)
 		{
@@ -5889,10 +5895,15 @@ void CompilerGLSL::reroll_composite_insert_extract(std::string &expr, const SPIR
 			expr = join(type_to_glsl(*obj_type), "(", expr, ")");
 		}
 	}
+	else if (is_packed && is_array(*obj_type))
+	{
+		expr = to_rerolled_array_expression(return_type, expr, *obj_type, return_type.basetype == SPIRType::Struct, true);
+	}
 }
 
 string CompilerGLSL::to_rerolled_array_expression(const SPIRType &parent_type,
-                                                  const string &base_expr, const SPIRType &type)
+                                                  const string &base_expr, const SPIRType &type,
+                                                  bool is_packed, bool force_outer_initializer_scope)
 {
 	bool remapped_boolean = parent_type.basetype == SPIRType::Struct &&
 	                        type.basetype == SPIRType::Boolean &&
@@ -5914,7 +5925,12 @@ string CompilerGLSL::to_rerolled_array_expression(const SPIRType &parent_type,
 
 	uint32_t size = to_array_size_literal(type);
 	auto &parent = get<SPIRType>(type.parent_type);
-	string expr = "{ ";
+	string expr;
+
+	if (force_outer_initializer_scope && backend.use_typed_initializer_list)
+		expr = (is_packed ? type_to_packed_glsl(type) : type_to_glsl(type)) + "(";
+
+	expr += "{ ";
 
 	for (uint32_t i = 0; i < size; i++)
 	{
@@ -5926,17 +5942,22 @@ string CompilerGLSL::to_rerolled_array_expression(const SPIRType &parent_type,
 			expr += subexpr;
 		}
 		else
-			expr += to_rerolled_array_expression(parent_type, subexpr, parent);
+			expr += to_rerolled_array_expression(parent_type, subexpr, parent, is_packed, force_outer_initializer_scope);
 
 		if (i + 1 < size)
 			expr += ", ";
 	}
 
 	expr += " }";
+
+	if (force_outer_initializer_scope && backend.use_typed_initializer_list)
+		expr += ")";
+
 	return expr;
 }
 
-string CompilerGLSL::to_composite_constructor_expression(const SPIRType &parent_type, uint32_t id, bool block_like_type)
+string CompilerGLSL::to_composite_constructor_expression(const SPIRType &parent_type, uint32_t id,
+                                                         bool block_like_type, bool force_outer_initializer_scope)
 {
 	auto &type = expression_type(id);
 
@@ -5948,7 +5969,8 @@ string CompilerGLSL::to_composite_constructor_expression(const SPIRType &parent_
 	if (is_array(type))
 	{
 		reroll_array = !backend.array_is_value_type ||
-		               (block_like_type && !backend.array_is_value_type_in_buffer_blocks);
+		               (block_like_type && !backend.array_is_value_type_in_buffer_blocks) ||
+		               force_outer_initializer_scope;
 
 		if (remapped_boolean)
 		{
@@ -5969,7 +5991,9 @@ string CompilerGLSL::to_composite_constructor_expression(const SPIRType &parent_
 
 		// We're only triggering one read of the array expression, but this is fine since arrays have to be declared
 		// as temporaries anyways.
-		return to_rerolled_array_expression(parent_type, to_enclosed_expression(id), type);
+		return to_rerolled_array_expression(parent_type, to_enclosed_expression(id), type,
+		                                    force_outer_initializer_scope && !block_like_type,
+		                                    force_outer_initializer_scope && !block_like_type);
 	}
 	else
 	{
@@ -12694,7 +12718,8 @@ string CompilerGLSL::build_composite_combiner(uint32_t return_type, const uint32
 
 			bool uses_buffer_offset =
 			    type.basetype == SPIRType::Struct && has_member_decoration(type.self, i, DecorationOffset);
-			subop = to_composite_constructor_expression(type, elems[i], uses_buffer_offset);
+			bool uses_packed = has_extended_member_decoration(type.self, i, SPIRVCrossDecorationPhysicalTypePacked);
+			subop = to_composite_constructor_expression(type, elems[i], uses_buffer_offset, uses_packed);
 		}
 
 		base = e ? e->base_expression : ID(0);
@@ -17909,6 +17934,11 @@ string CompilerGLSL::type_to_glsl_constructor(const SPIRType &type)
 			e += "[]";
 	}
 	return e;
+}
+
+string CompilerGLSL::type_to_packed_glsl(const SPIRType &type, uint32_t id)
+{
+	return type_to_glsl(type, id);
 }
 
 // The optional id parameter indicates the object whose type we are trying
