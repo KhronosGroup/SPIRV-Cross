@@ -460,6 +460,7 @@ protected:
 	                                  SmallVector<uint32_t> &inherited_expressions);
 	virtual void emit_subgroup_op(const Instruction &i);
 	virtual std::string type_to_glsl(const SPIRType &type, uint32_t id = 0);
+	virtual std::string type_to_packed_glsl(const SPIRType &type, uint32_t id = 0);
 	virtual std::string builtin_to_glsl(BuiltIn builtin, StorageClass storage);
 	virtual void emit_struct_member(const SPIRType &type, uint32_t member_type_id, uint32_t index,
 	                                const std::string &qualifier = "", uint32_t base_offset = 0);
@@ -845,7 +846,7 @@ protected:
 	                                                bool block_like_type, bool force_outer_initializer_scope);
 
 	std::string to_rerolled_array_expression(const SPIRType &parent_type, const std::string &expr, const SPIRType &type,
-	                                         bool force_outer_initializer_scope);
+	                                         bool is_packed, bool force_outer_initializer_scope);
 
 	void reroll_composite_insert_extract(std::string &expr, const SPIRType &expression_type,
 		const SPIRType &return_type, const SPIRType &composite_type, const uint32_t *chain, uint32_t count);

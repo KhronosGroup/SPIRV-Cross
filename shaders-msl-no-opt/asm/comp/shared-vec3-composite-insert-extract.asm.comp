@@ -1,0 +1,100 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos Glslang Reference Front End; 11
+; Bound: 152
+; Schema: 0
+               OpCapability Shader
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_LocalInvocationIndex
+               OpExecutionMode %main LocalSize 64 1 1
+               OpSource GLSL 450
+               OpName %main "main"
+               OpName %gl_LocalInvocationIndex "gl_LocalInvocationIndex"
+               OpName %S "S"
+               OpMemberName %S 0 "a"
+               OpName %sh "sh"
+               OpName %OutB "OutB"
+               OpMemberName %OutB 0 "o"
+               OpName %outb "outb"
+               OpDecorate %gl_LocalInvocationIndex BuiltIn LocalInvocationIndex
+               OpDecorate %_runtimearr_float ArrayStride 4
+               OpDecorate %OutB BufferBlock
+               OpMemberDecorate %OutB 0 Offset 0
+               OpDecorate %outb Binding 0
+               OpDecorate %outb DescriptorSet 0
+               OpDecorate %gl_WorkGroupSize BuiltIn WorkgroupSize
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+%_ptr_Input_uint = OpTypePointer Input %uint
+%gl_LocalInvocationIndex = OpVariable %_ptr_Input_uint Input
+      %float = OpTypeFloat 32
+    %v3float = OpTypeVector %float 3
+     %uint_3 = OpConstant %uint 3
+%_arr_v3float_uint_3 = OpTypeArray %v3float %uint_3
+     %uint_2 = OpConstant %uint 2
+%_arr__arr_v3float_uint_3_uint_2 = OpTypeArray %_arr_v3float_uint_3 %uint_2
+          %S = OpTypeStruct %_arr__arr_v3float_uint_3_uint_2
+		  %undef = OpUndef %S
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+    %float_1 = OpConstant %float 1
+    %float_2 = OpConstant %float 2
+    %uint_64 = OpConstant %uint 64
+%_arr_S_uint_64 = OpTypeArray %S %uint_64
+%_ptr_Workgroup__arr_S_uint_64 = OpTypePointer Workgroup %_arr_S_uint_64
+         %sh = OpVariable %_ptr_Workgroup__arr_S_uint_64 Workgroup
+%_ptr_Workgroup_S = OpTypePointer Workgroup %S
+   %uint_264 = OpConstant %uint 264
+     %uint_1 = OpConstant %uint 1
+%_runtimearr_float = OpTypeRuntimeArray %float
+       %OutB = OpTypeStruct %_runtimearr_float
+%_ptr_Uniform_OutB = OpTypePointer Uniform %OutB
+       %outb = OpVariable %_ptr_Uniform_OutB Uniform
+%_ptr_Uniform_float = OpTypePointer Uniform %float
+     %v3uint = OpTypeVector %uint 3
+%gl_WorkGroupSize = OpConstantComposite %v3uint %uint_64 %uint_1 %uint_1
+        %133 = OpUndef %v3float
+     %uint_0 = OpConstant %uint 0
+%_ptr_Workgroup__arr__arr_v3float_uint_3_uint_2 = OpTypePointer Workgroup %_arr__arr_v3float_uint_3_uint_2
+%_ptr_Workgroup__arr_v3float_uint_3 = OpTypePointer Workgroup %_arr_v3float_uint_3
+%_ptr_Workgroup_v3float = OpTypePointer Workgroup %v3float
+       %main = OpFunction %void None %3
+          %5 = OpLabel
+         %11 = OpLoad %uint %gl_LocalInvocationIndex
+         %24 = OpConvertUToF %float %11
+         %28 = OpFAdd %float %24 %float_1
+         %32 = OpFAdd %float %24 %float_2
+
+		; Test array of array composites on packed type.
+         %33 = OpCompositeConstruct %v3float %24 %28 %32
+        %127 = OpCompositeConstruct %_arr_v3float_uint_3 %133 %133 %133
+        %109 = OpCompositeConstruct %_arr_v3float_uint_3 %33 %133 %133
+         %99 = OpCompositeConstruct %_arr__arr_v3float_uint_3_uint_2 %109 %127
+         %79 = OpCompositeConstruct %S %99
+		 %inst0 = OpCompositeInsert %S %99 %undef 0
+		 %inst1 = OpCompositeInsert %S %109 %undef 0 1
+         %48 = OpAccessChain %_ptr_Workgroup_S %sh %11
+               OpStore %48 %79
+               OpStore %48 %inst0
+               OpStore %48 %inst1
+
+               OpControlBarrier %uint_2 %uint_2 %uint_264
+         %52 = OpBitwiseXor %uint %11 %uint_1
+         %53 = OpAccessChain %_ptr_Workgroup_S %sh %52
+
+		; Different complexity in extracting the types.
+		 %loaded = OpLoad %S %53
+        %ext0 = OpCompositeExtract %_arr__arr_v3float_uint_3_uint_2 %loaded 0
+		%ext1 = OpCompositeExtract %_arr_v3float_uint_3 %loaded 0 1
+		%ext2 = OpCompositeExtract %_arr_v3float_uint_3 %ext0 1
+
+         %65 = OpCompositeExtract %float %ext1 0 0
+         %68 = OpCompositeExtract %float %ext2 1 1
+         %69 = OpFAdd %float %65 %68
+
+         %71 = OpAccessChain %_ptr_Uniform_float %outb %int_0 %11
+               OpStore %71 %69
+               OpReturn
+               OpFunctionEnd

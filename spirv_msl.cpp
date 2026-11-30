@@ -14150,6 +14150,19 @@ void CompilerMSL::emit_fixup()
 	}
 }
 
+static std::string insert_packed_type_prefix(const std::string &decl_type, const std::string &pack_pfx)
+{
+	if (pack_pfx.empty())
+		return decl_type;
+
+	// If we're using an array of packed types, the packing qualifier applies to the innermost type.
+	auto pos = decl_type.find_last_of('<');
+	if (pos != std::string::npos)
+		return join(decl_type.substr(0, pos + 1), pack_pfx, decl_type.substr(pos + 1));
+	else
+		return join(pack_pfx, decl_type);
+}
+
 // Return a string defining a structure member, with padding and packing.
 string CompilerMSL::to_struct_member(const SPIRType &type, uint32_t member_type_id, uint32_t index,
                                      const string &qualifier)
@@ -14357,20 +14370,7 @@ string CompilerMSL::to_struct_member(const SPIRType &type, uint32_t member_type_
 			has_extended_member_decoration(type.self, index, SPIRVCrossDecorationOverlappingBinding) ?
 			"// Overlapping binding: " : "";
 
-	std::string packed_type;
-
-	if (pack_pfx.empty())
-		packed_type = decl_type;
-	else
-	{
-		// If we're using an array of packed types, the packing qualifier applies to the innermost type.
-		auto pos = decl_type.find_last_of('<');
-		if (pos != std::string::npos)
-			packed_type = join(decl_type.substr(0, pos + 1), pack_pfx, decl_type.substr(pos + 1));
-		else
-			packed_type = join(pack_pfx, decl_type);
-	}
-
+	auto packed_type = insert_packed_type_prefix(decl_type, pack_pfx);
 	auto result = join(overlapping_binding_tag, packed_type, " ", qualifier,
 	                   to_member_name(type, index), member_attribute_qualifier(type, index), array_type, ";");
 
@@ -17646,6 +17646,11 @@ string CompilerMSL::to_qualifiers_glsl(uint32_t id)
 	return quals;
 }
 
+string CompilerMSL::type_to_packed_glsl(const SPIRType &type, uint32_t id)
+{
+	return insert_packed_type_prefix(type_to_glsl(type, id), "packed_");
+}
+
 // The optional id parameter indicates the object whose type we are trying
 // to find the description for. It is optional. Most type descriptions do not
 // depend on a specific object's use of that type.
@@ -20349,7 +20354,7 @@ void CompilerMSL::cast_from_variable_load(uint32_t source_id, std::string &expr,
 	if (rewrite_boolean_load)
 	{
 		if (is_array(expr_type))
-			expr = to_rerolled_array_expression(expr_type, expr, expr_type, false);
+			expr = to_rerolled_array_expression(expr_type, expr, expr_type, false, false);
 		else
 			expr = join(type_to_glsl(expr_type), "(", expr, ")");
 	}
@@ -20497,7 +20502,7 @@ void CompilerMSL::cast_to_variable_store(uint32_t target_id, std::string &expr, 
 	{
 		if (is_array(expr_type))
 		{
-			expr = to_rerolled_array_expression(*var_type, expr, expr_type, false);
+			expr = to_rerolled_array_expression(*var_type, expr, expr_type, false, false);
 		}
 		else
 		{
