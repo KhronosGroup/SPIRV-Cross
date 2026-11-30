@@ -5041,6 +5041,16 @@ bool Compiler::CombinedImageSamplerUsageHandler::handle(Op opcode, const uint32_
 		break;
 	}
 
+	case OpCopyObject:
+	{
+		if (length < 3)
+			return false;
+
+		// A copy of a comparison image or sampler must be a comparison one as well.
+		add_dependency(args[1], args[2]);
+		break;
+	}
+
 	case OpSampledImage:
 	{
 		if (length < 4)
