@@ -3684,9 +3684,10 @@ void CompilerHLSL::emit_hlsl_tesc_entry_point()
 	};
 
 	// Patch constant function.
-	// Note: this function runs tesc_main() once per output control point, so the whole body is executed N times per
-	// patch. Pure computation is cheap (FXC removes most of the duplicated work), but a hull shader with side
-	// effects, such as UAV writes or atomics, would repeat them N times.
+	// Note: this function replays tesc_main() for the invocations of the patch, on top of the one run per output
+	// control point in the control point function. With N output control points that is up to 2N runs instead of N.
+	// Pure computation is cheap (FXC removes most of the duplicated work), but side effects, such as UAV writes or
+	// atomics, are repeated by the replay.
 	SmallVector<string> arguments;
 	if (require_input)
 		arguments.push_back(input_patch);
