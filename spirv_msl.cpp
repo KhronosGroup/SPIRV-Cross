@@ -2651,7 +2651,8 @@ void CompilerMSL::mark_workgroup_struct_vec3_packed(SPIRType &type)
 	{
 		auto &mbr_type = get<SPIRType>(type.member_types[mbr_idx]);
 
-		bool is_vec3 = mbr_type.vecsize == 3 && mbr_type.columns == 1 && !mbr_type.pointer;
+		bool is_vec3 = mbr_type.vecsize == 3 && mbr_type.columns == 1 &&
+		               mbr_type.basetype != SPIRType::Boolean && !mbr_type.pointer;
 
 		if (is_vec3)
 			set_extended_member_decoration(type.self, mbr_idx, SPIRVCrossDecorationPhysicalTypePacked);
