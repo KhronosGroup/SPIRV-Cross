@@ -1,0 +1,23 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct SSBO
+{
+    uint v;
+};
+
+static __attribute__((noinline))
+void callee(device SSBO& _11)
+{
+    _11.v++;
+}
+
+kernel void main0(device SSBO& _11 [[buffer(0)]])
+{
+    callee(_11);
+}
+
