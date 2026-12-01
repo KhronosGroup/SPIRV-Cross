@@ -602,6 +602,7 @@ struct SPIRType : IVariant
 		// Keep internal types at the end.
 		ControlPointArray,
 		Interpolant,
+		VertexValue,
 		Char,
 		// MSL specific type, that is used by 'object'(analog of 'task' from glsl) shader.
 		MeshGridProperties,

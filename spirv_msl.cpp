@@ -2728,6 +2728,15 @@ uint32_t CompilerMSL::build_msl_interpolant_type(uint32_t type_id, bool is_noper
 	return new_type_id;
 }
 
+uint32_t CompilerMSL::build_msl_pervertex_type(uint32_t type_id)
+{
+    uint32_t new_type_id = ir.increase_bound_by(1);
+    SPIRType &type = set<SPIRType>(new_type_id, get<SPIRType>(type_id));
+    type.basetype = SPIRType::VertexValue;
+    type.parent_type = type_id;
+    return new_type_id;
+}
+
 bool CompilerMSL::add_component_variable_to_interface_block(StorageClass storage, const std::string &ib_var_ref,
                                                             SPIRVariable &var,
                                                             const SPIRType &type,
@@ -2817,6 +2826,11 @@ bool CompilerMSL::add_component_variable_to_interface_block(StorageClass storage
 void CompilerMSL::add_plain_variable_to_interface_block(StorageClass storage, const string &ib_var_ref,
                                                         SPIRType &ib_type, SPIRVariable &var, InterfaceBlockMeta &meta)
 {
+	bool is_per_vertex = storage == StorageClassInput &&
+                     has_decoration(var.self, DecorationPerVertexKHR);
+	if (is_per_vertex && !msl_options.supports_msl_version(4, 0)) {
+		SPIRV_CROSS_THROW("PerVertexKHR decoration is not supported in MSL. 3 or lower versions.");
+	}
 	bool is_builtin = is_builtin_variable(var);
 	BuiltIn builtin = BuiltIn(get_decoration(var.self, DecorationBuiltIn));
 	bool is_flat = has_decoration(var.self, DecorationFlat);
@@ -2861,7 +2875,16 @@ void CompilerMSL::add_plain_variable_to_interface_block(StorageClass storage, co
 		}
 	}
 
-	if (storage == StorageClassInput && pull_model_inputs.count(var.self))
+	if (is_per_vertex) {		
+		const auto &array_type = get<SPIRType>(type_id);
+	if (array_type.array.size() != 1 ||
+		!array_type.array_size_literal[0] ||
+		array_type.array[0] != 3)
+				SPIRV_CROSS_THROW("Unsupported PerVertexKHR input type.");
+
+		ib_type.member_types.push_back(build_msl_pervertex_type(array_type.parent_type));
+	}
+	else if (storage == StorageClassInput && pull_model_inputs.count(var.self))
 		ib_type.member_types.push_back(build_msl_interpolant_type(type_id, is_noperspective));
 	else
 		ib_type.member_types.push_back(type_id);
@@ -2883,7 +2906,21 @@ void CompilerMSL::add_plain_variable_to_interface_block(StorageClass storage, co
 			qual_var_name += ".interpolate_at_center()";
 	}
 
-	if (padded_output || padded_input)
+	if (is_per_vertex)
+	{
+		entry_func.add_local_variable(var.self);
+		vars_needing_early_declaration.push_back(var.self);
+
+		entry_func.fixup_hooks_in.push_back([=, &var]() {
+			statement(to_name(var.self), "[0] = ", qual_var_name,
+					".get(metal::vertex_index::first);");
+			statement(to_name(var.self), "[1] = ", qual_var_name,
+					".get(metal::vertex_index::second);");
+			statement(to_name(var.self), "[2] = ", qual_var_name,
+					".get(metal::vertex_index::third);");
+		});
+	}
+	else if (padded_output || padded_input)
 	{
 		entry_func.add_local_variable(var.self);
 		vars_needing_early_declaration.push_back(var.self);
@@ -2948,7 +2985,17 @@ void CompilerMSL::add_plain_variable_to_interface_block(StorageClass storage, co
 			type_id = get_pointee_type_id(type_id);
 			if (meta.strip_array && is_array(get<SPIRType>(type_id)))
 				type_id = get<SPIRType>(type_id).parent_type;
-			if (pull_model_inputs.count(var.self))
+			if (is_per_vertex)
+			{
+				const auto &array_type = get<SPIRType>(type_id);
+				if (array_type.array.size() != 1 ||
+				    !array_type.array_size_literal[0] ||
+				    array_type.array[0] != 3)
+					SPIRV_CROSS_THROW("Unsupported PerVertexKHR input type.");
+
+				ib_type.member_types[ib_mbr_idx] = build_msl_pervertex_type(array_type.parent_type);
+			}
+			else if (pull_model_inputs.count(var.self))
 				ib_type.member_types[ib_mbr_idx] = build_msl_interpolant_type(type_id, is_noperspective);
 			else
 				ib_type.member_types[ib_mbr_idx] = type_id;
@@ -3923,8 +3970,8 @@ void CompilerMSL::add_variable_to_interface_block(StorageClass storage, const st
 		ensure_struct_members_valid_vecsizes(get_variable_data_type(var), locn);
 	}
 
-	if (storage == StorageClassInput && has_decoration(var.self, DecorationPerVertexKHR))
-		SPIRV_CROSS_THROW("PerVertexKHR decoration is not supported in MSL.");
+	if (storage == StorageClassInput && has_decoration(var.self, DecorationPerVertexKHR) && !msl_options.supports_msl_version(4, 0))
+		SPIRV_CROSS_THROW("PerVertexKHR decoration is not supported in MSL. 3 or lower versions.");
 
 	// If variable names alias, they will end up with wrong names in the interface struct, because
 	// there might be aliases in the member name cache and there would be a mismatch in fixup_in code.
@@ -4106,7 +4153,7 @@ void CompilerMSL::add_variable_to_interface_block(StorageClass storage, const st
 				is_builtin = false;
 
 			// MSL does not allow matrices or arrays in input or output variables, so need to handle it specially.
-			if ((!is_builtin || attribute_load_store) && storage_is_stage_io && is_composite_type)
+			if ((!is_builtin || attribute_load_store) && storage_is_stage_io && is_composite_type && !(storage == StorageClassInput && has_decoration(var.self, DecorationPerVertexKHR)))
 			{
 				add_composite_variable_to_interface_block(storage, ib_var_ref, ib_type, var, meta);
 			}
@@ -17486,6 +17533,9 @@ string CompilerMSL::type_to_glsl(const SPIRType &type, uint32_t id, bool member)
 	case SPIRType::Interpolant:
 		return join("interpolant<", type_to_glsl(get<SPIRType>(type.parent_type), id), ", interpolation::",
 		            has_decoration(type.self, DecorationNoPerspective) ? "no_perspective" : "perspective", ">");
+
+	case SPIRType::VertexValue:
+		return join("vertex_value<", type_to_glsl(get<SPIRType>(type.parent_type), id), ">");
 
 	// Scalars
 	case SPIRType::Boolean:

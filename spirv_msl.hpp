@@ -1391,6 +1391,7 @@ protected:
 	uint32_t build_extended_vector_type(uint32_t type_id, uint32_t components,
 	                                    SPIRType::BaseType basetype = SPIRType::Unknown);
 	uint32_t build_msl_interpolant_type(uint32_t type_id, bool is_noperspective);
+	uint32_t build_msl_pervertex_type(uint32_t type_id);
 
 	bool suppress_missing_prototypes = false;
 	bool suppress_incompatible_pointer_types_discard_qualifiers = false;
