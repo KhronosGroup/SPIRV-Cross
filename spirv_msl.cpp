@@ -34,7 +34,8 @@ using namespace std;
 
 static const uint32_t k_unknown_location = ~0u;
 static const uint32_t k_unknown_component = ~0u;
-static const char *force_inline = "static inline __attribute__((always_inline))";
+static const char *k_force_inline = "static inline __attribute__((always_inline))";
+static const char *k_no_inline = "static __attribute__((noinline))";
 
 CompilerMSL::CompilerMSL(std::vector<uint32_t> spirv_)
     : CompilerGLSL(std::move(spirv_))
@@ -6541,7 +6542,7 @@ void CompilerMSL::emit_custom_functions()
 			{
 				string tex_width_str = convert_to_string(msl_options.texel_buffer_texture_width);
 				statement("// Returns 2D texture coords corresponding to 1D texel buffer coords");
-				statement(force_inline);
+				statement(k_force_inline);
 				statement("uint2 spvTexelBufferCoord(uint tc)");
 				begin_scope();
 				statement(join("return uint2(tc % ", tex_width_str, ", tc / ", tex_width_str, ");"));
@@ -6700,7 +6701,7 @@ void CompilerMSL::emit_custom_functions()
 
 		// Emulate texturecube_array with texture2d_array for iOS where this type is not available
 		case SPVFuncImplCubemapTo2DArrayFace:
-			statement(force_inline);
+			statement(k_force_inline);
 			statement("float3 spvCubemapTo2DArrayFace(float3 P)");
 			begin_scope();
 			statement("float3 Coords = abs(P.xyz);");
@@ -6738,7 +6739,7 @@ void CompilerMSL::emit_custom_functions()
 
 		case SPVFuncImplInverse4x4:
 			statement("// Returns the determinant of a 2x2 matrix.");
-			statement(force_inline);
+			statement(k_force_inline);
 			statement("float spvDet2x2(float a1, float a2, float b1, float b2)");
 			begin_scope();
 			statement("return a1 * b2 - b1 * a2;");
@@ -6746,7 +6747,7 @@ void CompilerMSL::emit_custom_functions()
 			statement("");
 
 			statement("// Returns the determinant of a 3x3 matrix.");
-			statement(force_inline);
+			statement(k_force_inline);
 			statement("float spvDet3x3(float a1, float a2, float a3, float b1, float b2, float b3, float c1, "
 			          "float c2, float c3)");
 			begin_scope();
@@ -6756,7 +6757,7 @@ void CompilerMSL::emit_custom_functions()
 			statement("");
 			statement("// Returns the inverse of a matrix, by using the algorithm of calculating the classical");
 			statement("// adjoint and dividing by the determinant. The contents of the matrix are changed.");
-			statement(force_inline);
+			statement(k_force_inline);
 			statement("float4x4 spvInverse4x4(float4x4 m)");
 			begin_scope();
 			statement("float4x4 adj;	// The adjoint matrix (inverse after dividing by determinant)");
@@ -6813,7 +6814,7 @@ void CompilerMSL::emit_custom_functions()
 			if (spv_function_implementations.count(SPVFuncImplInverse4x4) == 0)
 			{
 				statement("// Returns the determinant of a 2x2 matrix.");
-				statement(force_inline);
+				statement(k_force_inline);
 				statement("float spvDet2x2(float a1, float a2, float b1, float b2)");
 				begin_scope();
 				statement("return a1 * b2 - b1 * a2;");
@@ -6823,7 +6824,7 @@ void CompilerMSL::emit_custom_functions()
 
 			statement("// Returns the inverse of a matrix, by using the algorithm of calculating the classical");
 			statement("// adjoint and dividing by the determinant. The contents of the matrix are changed.");
-			statement(force_inline);
+			statement(k_force_inline);
 			statement("float3x3 spvInverse3x3(float3x3 m)");
 			begin_scope();
 			statement("float3x3 adj;	// The adjoint matrix (inverse after dividing by determinant)");
@@ -6854,7 +6855,7 @@ void CompilerMSL::emit_custom_functions()
 		case SPVFuncImplInverse2x2:
 			statement("// Returns the inverse of a matrix, by using the algorithm of calculating the classical");
 			statement("// adjoint and dividing by the determinant. The contents of the matrix are changed.");
-			statement(force_inline);
+			statement(k_force_inline);
 			statement("float2x2 spvInverse2x2(float2x2 m)");
 			begin_scope();
 			statement("float2x2 adj;	// The adjoint matrix (inverse after dividing by determinant)");
@@ -12656,8 +12657,9 @@ void CompilerMSL::emit_function_prototype(SPIRFunction &func, const Bitset &)
 	processing_entry_point = func.self == ir.default_entry_point;
 
 	// Metal helper functions must be static force-inline otherwise they will cause problems when linked together in a single Metallib.
+	// Honor explicit noinline though. Apparently this can be useful to workaround terrible compilation times in some cases.
 	if (!processing_entry_point)
-		statement(force_inline);
+		statement((func.function_control & FunctionControlDontInlineMask) ? k_no_inline : k_force_inline);
 
 	auto &type = get<SPIRType>(func.return_type);
 
