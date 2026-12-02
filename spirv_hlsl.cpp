@@ -3576,12 +3576,42 @@ SmallVector<CompilerHLSL::TessControlPointIO> CompilerHLSL::tesc_control_point_i
 	return io;
 }
 
+// Every invocation of a hull shader starts with its own private variables. The invocations replayed by the
+// patch constant function share the statics, so initialized ones are set again before each of them.
+void CompilerHLSL::emit_tesc_private_variable_resets()
+{
+	for (auto global : global_variables)
+	{
+		auto &var = get<SPIRVariable>(global);
+		if (var.storage != StorageClassPrivate || is_hidden_variable(var, true) || variable_is_lut(var))
+			continue;
+
+		auto &type = get_variable_data_type(var);
+		string value;
+		if (var.initializer)
+			value = to_initializer_expression(var);
+		else if (options.force_zero_initialized_variables && !var.static_expression && type_can_zero_initialize(type))
+			value = to_zero_initialized_expression(get_variable_data_type_id(var));
+		else
+			continue;
+
+		// HLSL only accepts an initializer list in a declaration, not in an assignment.
+		if (!value.empty() && value.front() == '{')
+		{
+			auto temporary = get_unique_identifier();
+			statement(variable_decl(type, temporary), " = ", value, ";");
+			value = temporary;
+		}
+		statement(to_name(var.self), " = ", value, ";");
+	}
+}
+
 // A hull shader is two functions over the same statics. The control point function runs tesc_main()
 // for its own invocation and returns that output control point. The patch constant function sees all
 // output control points, so it loads them into gl_out[] first and then runs tesc_main() for every
-// invocation; the tessellation factors and patch outputs written along the way are its result. Within
-// one invocation, reads of other output control points therefore only see final values in the patch
-// constant phase.
+// invocation (once if gl_InvocationID is not read); the tessellation factors and patch outputs written
+// along the way are its result. Within one invocation, reads of other output control points therefore
+// only see final values in the patch constant phase.
 void CompilerHLSL::emit_hlsl_tesc_entry_point()
 {
 	auto &execution = get_entry_point();
@@ -3654,9 +3684,10 @@ void CompilerHLSL::emit_hlsl_tesc_entry_point()
 	};
 
 	// Patch constant function.
-	// Note: this function runs tesc_main() once per output control point, so the whole body is executed N times per
-	// patch. Pure computation is cheap (FXC removes most of the duplicated work), but a hull shader with side
-	// effects, such as UAV writes or atomics, would repeat them N times.
+	// Note: this function replays tesc_main() for the invocations of the patch, on top of the one run per output
+	// control point in the control point function. With N output control points that is up to 2N runs instead of N.
+	// Pure computation is cheap (FXC removes most of the duplicated work), but side effects, such as UAV writes or
+	// atomics, are repeated by the replay.
 	SmallVector<string> arguments;
 	if (require_input)
 		arguments.push_back(input_patch);
@@ -3676,11 +3707,21 @@ void CompilerHLSL::emit_hlsl_tesc_entry_point()
 			statement(cp.global, "[j]", cp.suffix, " = stage_output[j].", cp.member, ";");
 		end_scope();
 	}
-	statement("for (int invocation = 0; invocation < ", output_points, "; invocation++)");
-	begin_scope();
-	set_invocation_id("invocation");
-	statement(get_inner_entry_point_name(), "();");
-	end_scope();
+	// Without gl_InvocationID all invocations do the same, so replaying one of them is enough.
+	if (active_input_builtins.get(BuiltInInvocationId))
+	{
+		// Unrolled, the invocation ID is a constant in every replay, so code for other invocations folds away.
+		// DXC otherwise keeps the loop.
+		statement("[unroll]");
+		statement("for (int invocation = 0; invocation < ", output_points, "; invocation++)");
+		begin_scope();
+		emit_tesc_private_variable_resets();
+		set_invocation_id("invocation");
+		statement(get_inner_entry_point_name(), "();");
+		end_scope();
+	}
+	else
+		statement(get_inner_entry_point_name(), "();");
 
 	statement("SPIRV_Cross_PatchConstant patch_output;");
 	uint32_t outer = execution.flags.get(ExecutionModeQuads) ? 4 : execution.flags.get(ExecutionModeIsolines) ? 2 : 3;

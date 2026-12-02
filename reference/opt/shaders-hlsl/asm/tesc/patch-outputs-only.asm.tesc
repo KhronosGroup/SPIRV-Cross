@@ -38,6 +38,7 @@ SPIRV_Cross_PatchConstant tesc_patch_constants(InputPatch<SPIRV_Cross_Input, 3> 
     {
         vPos[i] = stage_input[i].vPos;
     }
+    [unroll]
     for (int invocation = 0; invocation < 3; invocation++)
     {
         gl_InvocationID = invocation;
