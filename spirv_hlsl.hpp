@@ -262,6 +262,8 @@ private:
 	};
 	SmallVector<TessControlPointIO> tesc_control_point_io(StorageClass storage);
 	void emit_tesc_private_variable_resets();
+	struct TessControlCrossReadHandler;
+	void check_tesc_control_point_dependencies();
 	void emit_hlsl_tesc_entry_point();
 	std::string flattened_arrayed_builtin_name(uint32_t base, BuiltIn builtin) override;
 	void emit_function_prototype(SPIRFunction &func, const Bitset &return_flags) override;

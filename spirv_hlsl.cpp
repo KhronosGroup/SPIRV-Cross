@@ -3606,14 +3606,166 @@ void CompilerHLSL::emit_tesc_private_variable_resets()
 	}
 }
 
+// Finds per control point outputs that are computed from the output of another control point. The control
+// point function only runs its own invocation, so there such a value is read before the other invocation
+// wrote it. Values flow through ids and variables (not through control flow), which keeps the check
+// precise for the usual "read a neighbour after barrier()" pattern without flagging reads of the
+// invocation's own output.
+struct CompilerHLSL::TessControlCrossReadHandler : OpcodeHandler
+{
+	TessControlCrossReadHandler(CompilerHLSL &compiler_, uint32_t invocation_variable_,
+	                            std::unordered_set<uint32_t> outputs_)
+	    : OpcodeHandler(compiler_)
+	    , invocation_variable(invocation_variable_)
+	    , outputs(std::move(outputs_))
+	{
+	}
+
+	uint32_t invocation_variable;
+	std::unordered_set<uint32_t> outputs;
+	std::unordered_set<uint32_t> own_ids; // values that equal gl_InvocationID
+	std::unordered_set<uint32_t> foreign; // pointers whose loads depend on another control point
+	std::unordered_set<uint32_t> tainted; // values and variables that depend on another control point
+	std::unordered_map<uint32_t, uint32_t> root; // pointer -> variable it points into
+	bool violation = false;
+
+	size_t state_size() const
+	{
+		return own_ids.size() + foreign.size() + tainted.size() + root.size();
+	}
+
+	uint32_t root_of(uint32_t pointer) const
+	{
+		auto itr = root.find(pointer);
+		return itr != root.end() ? itr->second : pointer;
+	}
+
+	bool any_tainted(const uint32_t *args, uint32_t first, uint32_t last) const
+	{
+		for (uint32_t i = first; i < last; i++)
+			if (tainted.count(args[i]))
+				return true;
+		return false;
+	}
+
+	bool handle(Op opcode, const uint32_t *args, uint32_t length) override
+	{
+		switch (opcode)
+		{
+		case OpLoad:
+		{
+			uint32_t pointer = args[2];
+			if (pointer == invocation_variable)
+				own_ids.insert(args[1]);
+			else if (outputs.count(pointer) || foreign.count(pointer) || tainted.count(root_of(pointer)))
+				tainted.insert(args[1]);
+			break;
+		}
+
+		case OpAccessChain:
+		case OpInBoundsAccessChain:
+		{
+			uint32_t base = args[2];
+			root[args[1]] = root_of(base);
+			bool other_control_point = foreign.count(base) != 0;
+			if (outputs.count(base) && !(length > 3 && own_ids.count(args[3])))
+				other_control_point = true;
+			if (any_tainted(args, 3, length))
+				other_control_point = true;
+			if (other_control_point)
+				foreign.insert(args[1]);
+			break;
+		}
+
+		case OpStore:
+		case OpCopyMemory:
+		{
+			uint32_t destination = root_of(args[0]);
+			bool depends = opcode == OpStore ?
+			                   tainted.count(args[1]) != 0 :
+			                   (foreign.count(args[1]) || outputs.count(args[1]) || tainted.count(root_of(args[1])));
+			if (!depends)
+				break;
+			if (outputs.count(destination))
+				violation = true;
+			else
+				tainted.insert(destination);
+			break;
+		}
+
+		case OpCompositeExtract:
+			if (tainted.count(args[2]))
+				tainted.insert(args[1]);
+			if (own_ids.count(args[2]))
+				own_ids.insert(args[1]);
+			break;
+
+		case OpCompositeInsert:
+			if (tainted.count(args[2]) || tainted.count(args[3]))
+				tainted.insert(args[1]);
+			break;
+
+		case OpVectorShuffle:
+			if (tainted.count(args[2]) || tainted.count(args[3]))
+				tainted.insert(args[1]);
+			break;
+
+		default:
+		{
+			uint32_t result_type, result_id;
+			if (!instruction_to_result_type(result_type, result_id, opcode, args, length))
+				break;
+			if ((opcode == OpCopyObject || opcode == OpBitcast || opcode == OpSConvert || opcode == OpUConvert) &&
+			    own_ids.count(args[2]))
+				own_ids.insert(result_id);
+			if (any_tainted(args, 2, length))
+				tainted.insert(result_id);
+			break;
+		}
+		}
+		return true;
+	}
+};
+
+void CompilerHLSL::check_tesc_control_point_dependencies()
+{
+	uint32_t invocation_variable = 0;
+	std::unordered_set<uint32_t> outputs;
+	ir.for_each_typed_id<SPIRVariable>([&](uint32_t, SPIRVariable &var) {
+		if (has_decoration(var.self, DecorationBuiltIn) &&
+		    BuiltIn(get_decoration(var.self, DecorationBuiltIn)) == BuiltInInvocationId)
+			invocation_variable = var.self;
+		else if (var.storage == StorageClassOutput && !is_tess_patch_variable(var))
+			outputs.insert(var.self);
+	});
+	if (outputs.empty())
+		return;
+
+	TessControlCrossReadHandler handler(*this, invocation_variable, std::move(outputs));
+	// Variables can be written after the code that reads them appears, so repeat until nothing changes.
+	for (size_t size = ~size_t(0); size != handler.state_size();)
+	{
+		size = handler.state_size();
+		traverse_all_reachable_opcodes(get<SPIRFunction>(ir.default_entry_point), handler);
+	}
+
+	if (handler.violation)
+		SPIRV_CROSS_THROW("An output control point of a hull shader is computed from the output of another "
+		                  "control point. The HLSL control point function only runs one invocation, so this "
+		                  "value cannot be produced correctly.");
+}
+
 // A hull shader is two functions over the same statics. The control point function runs tesc_main()
 // for its own invocation and returns that output control point. The patch constant function sees all
 // output control points, so it loads them into gl_out[] first and then runs tesc_main() for every
 // invocation (once if gl_InvocationID is not read); the tessellation factors and patch outputs written
 // along the way are its result. Within one invocation, reads of other output control points therefore
-// only see final values in the patch constant phase.
+// only see final values in the patch constant phase. A per control point output computed from another
+// control point's output would be wrong in the control point function, so it is rejected.
 void CompilerHLSL::emit_hlsl_tesc_entry_point()
 {
+	check_tesc_control_point_dependencies();
+
 	auto &execution = get_entry_point();
 	uint32_t input_points = tessellation_input_control_points();
 	uint32_t output_points = tessellation_patch_vertices();
