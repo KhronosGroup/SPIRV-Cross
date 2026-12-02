@@ -10959,6 +10959,10 @@ string CompilerGLSL::builtin_to_glsl(BuiltIn builtin, StorageClass storage)
 		return ray_tracing_is_khr ? "gl_RayTmaxEXT" : "gl_RayTmaxNV";
 	case BuiltInInstanceCustomIndexKHR:
 		return ray_tracing_is_khr ? "gl_InstanceCustomIndexEXT" : "gl_InstanceCustomIndexNV";
+	case BuiltInRayGeometryIndexKHR:
+		if (!ray_tracing_is_khr)
+			SPIRV_CROSS_THROW("RayGeometryIndexKHR only exists in KHR");
+		return "gl_GeometryIndexEXT";
 	case BuiltInObjectToWorldKHR:
 		return ray_tracing_is_khr ? "gl_ObjectToWorldEXT" : "gl_ObjectToWorldNV";
 	case BuiltInWorldToObjectKHR:
