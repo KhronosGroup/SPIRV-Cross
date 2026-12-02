@@ -60,9 +60,24 @@ SPIRV_Cross_Output main(InputPatch<SPIRV_Cross_Input, 2> stage_input, uint gl_In
     {
         gl_PositionIn[i] = stage_input[i].gl_PositionIn;
     }
-    gl_InvocationID = int(gl_InvocationIDIn);
-    tesc_main();
     SPIRV_Cross_Output stage_output;
-    stage_output.gl_Position = gl_Position[gl_InvocationIDIn];
+    [forcecase]
+    switch (gl_InvocationIDIn)
+    {
+        case 0:
+        {
+            gl_InvocationID = 0;
+            tesc_main();
+            stage_output.gl_Position = gl_Position[0];
+            break;
+        }
+        default:
+        {
+            gl_InvocationID = 1;
+            tesc_main();
+            stage_output.gl_Position = gl_Position[1];
+            break;
+        }
+    }
     return stage_output;
 }

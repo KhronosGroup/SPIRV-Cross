@@ -70,9 +70,31 @@ SPIRV_Cross_Output main(InputPatch<SPIRV_Cross_Input, 3> stage_input, uint gl_In
     {
         vIn[i] = stage_input[i].vIn;
     }
-    gl_InvocationID = int(gl_InvocationIDIn);
-    tesc_main();
     SPIRV_Cross_Output stage_output;
-    stage_output.vOut = vOut[gl_InvocationIDIn];
+    [forcecase]
+    switch (gl_InvocationIDIn)
+    {
+        case 0:
+        {
+            gl_InvocationID = 0;
+            tesc_main();
+            stage_output.vOut = vOut[0];
+            break;
+        }
+        case 1:
+        {
+            gl_InvocationID = 1;
+            tesc_main();
+            stage_output.vOut = vOut[1];
+            break;
+        }
+        default:
+        {
+            gl_InvocationID = 2;
+            tesc_main();
+            stage_output.vOut = vOut[2];
+            break;
+        }
+    }
     return stage_output;
 }
