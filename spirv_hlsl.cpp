@@ -3782,15 +3782,37 @@ void CompilerHLSL::emit_hlsl_tesc_entry_point()
 	statement(outputs.empty() ? "void " : "SPIRV_Cross_Output ", entry_point_name, "(", merge(arguments), ")");
 	begin_scope();
 	emit_input_copies();
-	set_invocation_id("int(gl_InvocationIDIn)");
-	statement(get_inner_entry_point_name(), "();");
 	if (!outputs.empty())
-	{
 		statement("SPIRV_Cross_Output stage_output;");
+	if (active_input_builtins.get(BuiltInInvocationId))
+	{
+		// One case per output control point, so gl_InvocationID is a constant in every inlined tesc_main().
+		// Indexed by the runtime invocation, the static arrays stay in memory (DXC cannot split them) and
+		// every access is a load or store; with constant indices they become registers.
+		statement("[forcecase]");
+		statement("switch (gl_InvocationIDIn)");
+		begin_scope();
+		for (uint32_t invocation = 0; invocation < output_points; invocation++)
+		{
+			statement(invocation + 1 == output_points ? string("default:") : join("case ", invocation, ":"));
+			begin_scope();
+			set_invocation_id(join(invocation).c_str());
+			statement(get_inner_entry_point_name(), "();");
+			for (auto &cp : outputs)
+				statement("stage_output.", cp.member, " = ", cp.global, "[", invocation, "]", cp.suffix, ";");
+			statement("break;");
+			end_scope();
+		}
+		end_scope();
+	}
+	else
+	{
+		statement(get_inner_entry_point_name(), "();");
 		for (auto &cp : outputs)
 			statement("stage_output.", cp.member, " = ", cp.global, "[gl_InvocationIDIn]", cp.suffix, ";");
-		statement("return stage_output;");
 	}
+	if (!outputs.empty())
+		statement("return stage_output;");
 	end_scope();
 }
 
