@@ -865,7 +865,7 @@ static void print_help_hlsl()
 	                "\t[--hlsl-preserve-structured-buffers]:\n\t\tEmit SturucturedBuffer<T> rather than ByteAddressBuffer. Requires UserTypeGOOGLE to be emitted. Intended for DXC roundtrips.\n"
 	                "\t[--hlsl-user-semantic]:\n\t\tUses UserSemantic decoration to generate vertex input and output semantics.\n"
 	                "\t[--hlsl-domain-lower-left]:\n\t\tTessellation: use a lower-left domain origin (OpenGL) instead of upper-left (Vulkan / D3D).\n"
-	                "\t[--hlsl-tess-input-control-points <count>]:\n\t\tTessellation control: control points per input patch (InputPatch<T, N>). Defaults to the output control points.\n"
+	                "\t[--hlsl-tess-input-control-points <count>]:\n\t\tTessellation control: control points per input patch (InputPatch<T, N>). Defaults to the size the control point inputs declare when larger than the output control points (and not 32), else to the output control points.\n"
 	);
 	// clang-format on
 }

@@ -162,8 +162,9 @@ public:
 		bool tess_domain_origin_lower_left = false;
 
 		// Tessellation control shaders: control points per input patch (InputPatch<T, N>), i.e. the patch
-		// topology of the draw. SPIR-V does not carry it. 0 means the same as the output control points
-		// (OutputVertices).
+		// topology of the draw. SPIR-V does not carry it. 0 means the size the control point inputs declare,
+		// when larger than the output control points (OutputVertices) and not glslang's implicit 32, else
+		// the output control points.
 		uint32_t tess_input_control_points = 0;
 	};
 

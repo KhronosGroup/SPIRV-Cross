@@ -3362,12 +3362,23 @@ void CompilerHLSL::complete_tessellation_execution_modes()
 }
 
 // Control points per input patch of a hull shader (InputPatch<T, N>): the draw's patch topology,
-// which SPIR-V does not carry. Defaults to the output control points.
+// which SPIR-V does not carry. Defaults to the largest size a control point input declares as its own
+// (keeps_declared_control_point_input_size), else to the output control points.
 uint32_t CompilerHLSL::tessellation_input_control_points() const
 {
 	if (hlsl_options.tess_input_control_points)
 		return hlsl_options.tess_input_control_points;
-	return tessellation_patch_vertices();
+
+	uint32_t output_points = tessellation_patch_vertices();
+	uint32_t declared = 0;
+	ir.for_each_typed_id<SPIRVariable>([&](uint32_t, const SPIRVariable &var) {
+		if (var.storage != StorageClassInput || !interface_variable_exists_in_entry_point(var.self))
+			return;
+		auto &type = this->get<SPIRType>(var.basetype);
+		if (keeps_declared_control_point_input_size(type, output_points))
+			declared = std::max(declared, type.array.back());
+	});
+	return declared ? declared : output_points;
 }
 
 // Control points per patch seen by a domain shader (the N of OutputPatch<T, N>). SPIR-V carries it in
