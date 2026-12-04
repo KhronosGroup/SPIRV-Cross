@@ -1692,6 +1692,7 @@ string CompilerMSL::compile()
 	backend.basic_uint8_type = "uchar";
 	backend.basic_int16_type = "short";
 	backend.basic_uint16_type = "ushort";
+	backend.basic_bfloat16_type = "bfloat";
 	backend.boolean_mix_function = "select";
 	backend.printf_function = "os_log_default.log";
 	backend.swizzle_is_function = false;
@@ -17828,7 +17829,7 @@ string CompilerMSL::type_to_glsl(const SPIRType &type, uint32_t id, bool member)
 	case SPIRType::BFloat16:
 		if (!msl_options.supports_msl_version(3, 1))
 			SPIRV_CROSS_THROW("bfloat16 requires MSL 3.1 or later.");
-		type_name = "bfloat";
+		type_name = backend.basic_bfloat16_type;
 		break;
 	case SPIRType::AccelerationStructure:
 		if (msl_options.supports_msl_version(2, 4))
