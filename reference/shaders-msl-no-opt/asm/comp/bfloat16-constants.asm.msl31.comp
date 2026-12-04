@@ -1,0 +1,17 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct Output
+{
+    bfloat4 zero;
+    bfloat4 values;
+};
+
+kernel void main0(device Output& result [[buffer(0)]])
+{
+    result.zero = bfloat4(bfloat(0.0));
+    result.values = bfloat4(bfloat(1.5), bfloat(-0.0), bfloat(as_type<float>(0x7f800000u /* inf */)), bfloat(1.5));
+}
+

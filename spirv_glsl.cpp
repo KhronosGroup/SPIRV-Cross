@@ -6850,11 +6850,15 @@ string CompilerGLSL::convert_float_to_string(const SPIRConstant &c, uint32_t col
 			out_type.width = 32;
 			in_type.width = 32;
 
+			uint32_t bits = c.scalar(col, row);
+			if (is_bfloat16)
+				bits <<= 16;
+
 			char print_buffer[32];
 #ifdef _WIN32
-			sprintf(print_buffer, "0x%xu", c.scalar(col, row));
+			sprintf(print_buffer, "0x%xu", bits);
 #else
-			snprintf(print_buffer, sizeof(print_buffer), "0x%xu", c.scalar(col, row));
+			snprintf(print_buffer, sizeof(print_buffer), "0x%xu", bits);
 #endif
 
 			const char *comment = "inf";
@@ -6899,7 +6903,7 @@ string CompilerGLSL::convert_float_to_string(const SPIRConstant &c, uint32_t col
 	}
 
 	if (is_bfloat16)
-		res = join("bfloat16_t(", res, ")");
+		res = join(backend.basic_bfloat16_type, "(", res, ")");
 
 	return res;
 }
@@ -18158,7 +18162,7 @@ string CompilerGLSL::type_to_glsl(const SPIRType &type, uint32_t id)
 			if (!options.vulkan_semantics)
 				SPIRV_CROSS_THROW("bfloat16 requires Vulkan semantics.");
 			require_extension_internal("GL_EXT_bfloat16");
-			return "bfloat16_t";
+			return backend.basic_bfloat16_type;
 		case SPIRType::FloatE4M3:
 			if (!options.vulkan_semantics)
 				SPIRV_CROSS_THROW("floate4m3_t requires Vulkan semantics.");

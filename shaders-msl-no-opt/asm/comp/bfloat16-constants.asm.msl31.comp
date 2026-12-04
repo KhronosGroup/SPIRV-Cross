@@ -1,0 +1,40 @@
+               OpCapability Shader
+               OpCapability StorageBuffer16BitAccess
+               OpCapability BFloat16TypeKHR
+               OpExtension "SPV_KHR_bfloat16"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main"
+               OpExecutionMode %main LocalSize 1 1 1
+               OpName %Output "Output"
+               OpMemberName %Output 0 "zero"
+               OpMemberName %Output 1 "values"
+               OpName %output "result"
+               OpMemberDecorate %Output 0 Offset 0
+               OpMemberDecorate %Output 1 Offset 8
+               OpDecorate %Output Block
+               OpDecorate %output DescriptorSet 0
+               OpDecorate %output Binding 0
+       %void = OpTypeVoid
+       %func = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %index0 = OpConstant %uint 0
+     %index1 = OpConstant %uint 1
+     %bfloat = OpTypeFloat 16 BFloat16KHR
+    %bfloat4 = OpTypeVector %bfloat 4
+        %one = OpConstant %bfloat 1.5
+    %negzero = OpConstant %bfloat -0.0
+        %inf = OpConstant %bfloat 0x1p+128
+    %zero_v4 = OpConstantNull %bfloat4
+      %mixed = OpConstantComposite %bfloat4 %one %negzero %inf %one
+     %Output = OpTypeStruct %bfloat4 %bfloat4
+ %ptr_Output = OpTypePointer StorageBuffer %Output
+%ptr_bfloat4 = OpTypePointer StorageBuffer %bfloat4
+     %output = OpVariable %ptr_Output StorageBuffer
+       %main = OpFunction %void None %func
+      %entry = OpLabel
+       %zero = OpAccessChain %ptr_bfloat4 %output %index0
+     %values = OpAccessChain %ptr_bfloat4 %output %index1
+               OpStore %zero %zero_v4
+               OpStore %values %mixed
+               OpReturn
+               OpFunctionEnd
