@@ -7163,15 +7163,32 @@ void CompilerMSL::emit_custom_functions()
 		case SPVFuncImplSubgroupInvocationIdFromBallot:
 			// A vertex function has no thread_index_in_simdgroup. Every active invocation sets its own bit in the
 			// ballot, and the number of active invocations below it says which of the set bits is its own.
+			// Locate that rank-th set bit with a 6-step binary search over the 64-bit ballot using 32-bit popcount
+			// (MSL 2.1 does not provide 64-bit integer functions).
 			statement("inline uint spvSubgroupInvocationID()");
 			begin_scope();
-			statement("simd_vote::vote_t ballot = (simd_vote::vote_t)simd_ballot(true);");
+			statement("uint2 ballot = as_type<uint2>((simd_vote::vote_t)simd_ballot(true));");
 			statement("uint rank = simd_prefix_exclusive_sum(1u);");
-			statement("for (uint i = 0; i < rank; i++)");
-			statement("    ballot &= ballot - 1;");
-			statement("uint2 ballot2 = as_type<uint2>(ballot);");
-			// MSL doesn't support 64-bit ctz it seems.
-			statement("return uint(ballot2.x ? ctz(ballot2.x) : (ctz(ballot2.y) + 32));");
+			statement("uint lane = 0u;");
+			statement("uint bits = ballot.x;");
+			statement("uint count = popcount(bits);");
+			statement("if (rank >= count)");
+			begin_scope();
+			statement("rank -= count;");
+			statement("lane = 32u;");
+			statement("bits = ballot.y;");
+			end_scope();
+			statement("for (uint shift = 16u; shift > 0u; shift >>= 1u)");
+			begin_scope();
+			statement("count = popcount(bits & ((1u << shift) - 1u));");
+			statement("if (rank >= count)");
+			begin_scope();
+			statement("rank -= count;");
+			statement("lane += shift;");
+			statement("bits >>= shift;");
+			end_scope();
+			end_scope();
+			statement("return lane;");
 			end_scope();
 			statement("");
 			break;

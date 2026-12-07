@@ -17,12 +17,28 @@ inline uint4 spvSubgroupBallot(bool value)
 
 inline uint spvSubgroupInvocationID()
 {
-    simd_vote::vote_t ballot = (simd_vote::vote_t)simd_ballot(true);
+    uint2 ballot = as_type<uint2>((simd_vote::vote_t)simd_ballot(true));
     uint rank = simd_prefix_exclusive_sum(1u);
-    for (uint i = 0; i < rank; i++)
-        ballot &= ballot - 1;
-    uint2 ballot2 = as_type<uint2>(ballot);
-    return uint(ballot2.x ? ctz(ballot2.x) : (ctz(ballot2.y) + 32));
+    uint lane = 0u;
+    uint bits = ballot.x;
+    uint count = popcount(bits);
+    if (rank >= count)
+    {
+        rank -= count;
+        lane = 32u;
+        bits = ballot.y;
+    }
+    for (uint shift = 16u; shift > 0u; shift >>= 1u)
+    {
+        count = popcount(bits & ((1u << shift) - 1u));
+        if (rank >= count)
+        {
+            rank -= count;
+            lane += shift;
+            bits >>= shift;
+        }
+    }
+    return lane;
 }
 
 template<typename T>
