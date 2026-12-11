@@ -1,0 +1,27 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct SSBO
+{
+    bfloat b[2];
+    float f[2];
+};
+
+constant ushort A_tmp [[function_constant(0)]];
+constant bfloat A = is_function_constant_defined(A_tmp) ? as_type<bfloat>(A_tmp) : bfloat(1.5);
+constant ushort B_tmp [[function_constant(1)]];
+constant bfloat B = is_function_constant_defined(B_tmp) ? as_type<bfloat>(B_tmp) : bfloat(-2.0);
+constant float _23 = float(A);
+constant float _26 = float(B);
+constant uint3 gl_WorkGroupSize [[maybe_unused]] = uint3(1u);
+
+kernel void main0(device SSBO& _14 [[buffer(0)]])
+{
+    _14.b[0] = A;
+    _14.b[1] = B;
+    _14.f[0] = _23;
+    _14.f[1] = _26;
+}
+
