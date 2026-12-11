@@ -1468,6 +1468,16 @@ struct SPIRConstant : IVariant
 		return m.c[col].r[row].u64;
 	}
 
+	// Mutable counterpart to the scalar readers above. The constant storage is a fixed 4x4 grid,
+	// but the column and row an application derives from the constant's type can be larger than that,
+	// e.g. for a long vector, so the bounds have to be checked here as well.
+	inline Constant &scalar_ref(uint32_t col = 0, uint32_t row = 0)
+	{
+		if (col >= 4 || row >= 4)
+			SPIRV_CROSS_THROW("Out of bounds col/row. Long vector bug.");
+		return m.c[col].r[row];
+	}
+
 	inline const ConstantVector &vector() const
 	{
 		return m.c[0];
