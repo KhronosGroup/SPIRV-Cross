@@ -8831,9 +8831,12 @@ void CompilerMSL::emit_specialization_constants_and_structs()
 						unique_func_constants.insert(make_pair(constant_id, c.self));
 					SPIRType::BaseType sc_tmp_type = expression_type(unique_func_constants[constant_id]).basetype;
 					string sc_tmp_name = to_name(unique_func_constants[constant_id]) + "_tmp";
+					// Metal does not allow bfloat function constants, so declare the bits as a ushort.
+					if (sc_tmp_type == SPIRType::BFloat16)
+						sc_tmp_type = SPIRType::UShort;
 					if (unique_func_constants[constant_id] == c.self)
-						statement("constant ", sc_type_name, " ", sc_tmp_name, " [[function_constant(", constant_id,
-						          ")]];");
+						statement("constant ", type.basetype == SPIRType::BFloat16 ? "ushort" : sc_type_name, " ",
+						          sc_tmp_name, " [[function_constant(", constant_id, ")]];");
 					// RenderDoc and other instrumentation may reuse the same SpecId with different base types.
 					// We deduplicate to one [[function_constant(id)]] temp and then initialize all variants from it.
 					// Metal forbids as_type to/from 'bool', so if either side is Boolean, avoid bitcasting here and

@@ -1,0 +1,21 @@
+#version 450
+#extension GL_EXT_bfloat16 : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+layout(local_size_x = 1) in;
+
+layout(constant_id = 0) const bfloat16_t A = bfloat16_t(1.5);
+layout(constant_id = 1) const bfloat16_t B = bfloat16_t(-2.0);
+
+layout(set = 0, binding = 0) buffer SSBO
+{
+	bfloat16_t b[2];
+	float f[2];
+};
+
+void main()
+{
+	b[0] = A;
+	b[1] = B;
+	f[0] = float(A);
+	f[1] = float(B);
+}
