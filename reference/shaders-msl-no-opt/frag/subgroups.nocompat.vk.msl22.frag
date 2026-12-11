@@ -41,6 +41,12 @@ inline vec<bool, N> spvSubgroupBroadcastFirst(vec<bool, N> value)
     return (vec<bool, N>)simd_broadcast_first((vec<ushort, N>)value);
 }
 
+template<typename T>
+inline T spvSubgroupActive(T v)
+{
+    return (simd_vote::vote_t)simd_active_threads_mask() == 0 ? T{} : v;
+}
+
 inline uint4 spvSubgroupBallot(bool value)
 {
     simd_vote vote = simd_ballot(value);
@@ -778,12 +784,12 @@ fragment main0_out main0(uint gl_SubgroupSize [[threads_per_simdgroup]], uint gl
     has_equal = spvSubgroupAllEqual(true);
     has_equal = spvSubgroupAllEqual(float3(0.0, 1.0, 2.0));
     has_equal = spvSubgroupAllEqual(bool4(true, true, false, true));
-    float4 added = simd_sum(float4(20.0));
+    float4 added = simd_sum(spvSubgroupActive(float4(20.0)));
     int4 iadded = simd_sum(int4(20));
-    float4 multiplied = simd_product(float4(20.0));
+    float4 multiplied = simd_product(spvSubgroupActive(float4(20.0)));
     int4 imultiplied = simd_product(int4(20));
-    float4 lo = simd_min(float4(20.0));
-    float4 hi = simd_max(float4(20.0));
+    float4 lo = simd_min(spvSubgroupActive(float4(20.0)));
+    float4 hi = simd_max(spvSubgroupActive(float4(20.0)));
     int4 slo = simd_min(int4(20));
     int4 shi = simd_max(int4(20));
     uint4 ulo = simd_min(uint4(20u));
@@ -791,12 +797,12 @@ fragment main0_out main0(uint gl_SubgroupSize [[threads_per_simdgroup]], uint gl
     uint4 anded = simd_and(ballot_value);
     uint4 ored = simd_or(ballot_value);
     uint4 xored = simd_xor(ballot_value);
-    added = simd_prefix_inclusive_sum(added);
+    added = simd_prefix_inclusive_sum(spvSubgroupActive(added));
     iadded = simd_prefix_inclusive_sum(iadded);
-    multiplied = simd_prefix_inclusive_product(multiplied);
+    multiplied = simd_prefix_inclusive_product(spvSubgroupActive(multiplied));
     imultiplied = simd_prefix_inclusive_product(imultiplied);
-    added = simd_prefix_exclusive_sum(multiplied);
-    multiplied = simd_prefix_exclusive_product(multiplied);
+    added = simd_prefix_exclusive_sum(spvSubgroupActive(multiplied));
+    multiplied = simd_prefix_exclusive_product(spvSubgroupActive(multiplied));
     iadded = simd_prefix_exclusive_sum(imultiplied);
     imultiplied = simd_prefix_exclusive_product(imultiplied);
     added = spvClustered_sum<4>(added, gl_SubgroupInvocationID);
