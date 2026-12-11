@@ -1764,6 +1764,8 @@ uint32_t CompilerGLSL::type_to_packed_base_size(const SPIRType &type, BufferPack
 	case SPIRType::UByte:
 	case SPIRType::FloatE4M3:
 	case SPIRType::FloatE5M2:
+	case SPIRType::FloatUE8M0:
+	case SPIRType::MXInt8:
 		return 1;
 
 	default:

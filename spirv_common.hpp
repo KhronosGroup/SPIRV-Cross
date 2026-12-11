@@ -608,6 +608,12 @@ struct SPIRType : IVariant
 		BFloat16,
 		FloatE4M3,
 		FloatE5M2,
+		// SPV_EXT_ocp_microscaling_types: FP4 E2M1, FP6 E2M3 and E3M2, unsigned E8M0 and MXINT8.
+		FloatE2M1,
+		FloatE2M3,
+		FloatE3M2,
+		FloatUE8M0,
+		MXInt8,
 
 		Tensor,
 		DescriptorHeapBuffer

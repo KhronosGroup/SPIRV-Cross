@@ -6740,6 +6740,50 @@ void CompilerMSL::emit_custom_functions()
 			statement("");
 			break;
 
+		case SPVFuncImplOCPMicroscaling:
+		{
+			// SPV_EXT_ocp_microscaling_types: values are their bits. FP4 and FP6 have no infinities or NaN; E8M0 is
+			// 2^(bits - 127), with 0xff NaN; MXINT8 is a two's complement integer times 2^-6. Every value is a float.
+			// Not static, so that the ones a shader doesn't use aren't unused functions.
+			const char *ocp_inline = "inline __attribute__((always_inline))";
+			statement(ocp_inline);
+			statement("float spvOCPSmallFloatToFloat(uint v, uint ebits, uint mbits, int bias)");
+			begin_scope();
+			statement("uint m = v & ((1u << mbits) - 1u);");
+			statement("uint e = (v >> mbits) & ((1u << ebits) - 1u);");
+			statement("float r = ldexp(float(e != 0u ? (m | (1u << mbits)) : m), int(max(e, 1u)) - bias - int(mbits));");
+			statement("return ((v >> (ebits + mbits)) & 1u) != 0u ? -r : r;");
+			end_scope();
+			statement("");
+			const char *decoders[][2] = {
+				{ "spvFloatE2M1ToFloat", "return spvOCPSmallFloatToFloat(v, 2u, 1u, 1);" },
+				{ "spvFloatE2M3ToFloat", "return spvOCPSmallFloatToFloat(v, 2u, 3u, 1);" },
+				{ "spvFloatE3M2ToFloat", "return spvOCPSmallFloatToFloat(v, 3u, 2u, 3);" },
+				{ "spvFloatUE8M0ToFloat",
+				  "return as_type<float>(v == 0xffu ? 0x7fc00000u : v == 0u ? 0x00400000u : uint(v) << 23);" },
+				{ "spvMXInt8ToFloat", "return float(as_type<char>(v)) * 0.015625f;" },
+			};
+			for (auto &decoder : decoders)
+			{
+				statement(ocp_inline);
+				statement("float ", decoder[0], "(uchar v)");
+				begin_scope();
+				statement(decoder[1]);
+				end_scope();
+				statement("");
+				statement("template<uint N>");
+				statement("vec<float, N> ", decoder[0], "(vec<uchar, N> v)");
+				begin_scope();
+				statement("vec<float, N> r;");
+				statement("for (uint i = 0; i < N; i++)");
+				statement("    r[i] = ", decoder[0], "(v[i]);");
+				statement("return r;");
+				end_scope();
+				statement("");
+			}
+			break;
+		}
+
 		case SPVFuncImplFloat8:
 		{
 			// SPV_EXT_float8: an FP8 value is held as its bits. Every E4M3 and E5M2 value is a half.
@@ -10002,11 +10046,47 @@ string CompilerMSL::to_cooperative_matrix_component(uint32_t id, const string &i
 	return join(to_enclosed_unpacked_expression(id), ".thread_elements()[", index, "]");
 }
 
-// Converts to or from an FP8 type (held as uchar bits), or returns an empty string if neither type is FP8.
-// FP8 values convert to half exactly; values convert to FP8 from float, rounding to nearest even.
+bool CompilerMSL::is_ocp_microscaling_type(const SPIRType &type)
+{
+	return type.basetype == SPIRType::FloatE2M1 || type.basetype == SPIRType::FloatE2M3 ||
+	       type.basetype == SPIRType::FloatE3M2 || type.basetype == SPIRType::FloatUE8M0 ||
+	       type.basetype == SPIRType::MXInt8;
+}
+
+// The float (or vector of floats) an OCP microscaling value is.
+string CompilerMSL::to_ocp_microscaling_decode(const SPIRType &type, const string &value)
+{
+	add_spv_func_and_recompile(SPVFuncImplOCPMicroscaling);
+	const char *decoder = type.basetype == SPIRType::FloatE2M1  ? "spvFloatE2M1ToFloat(" :
+	                      type.basetype == SPIRType::FloatE2M3  ? "spvFloatE2M3ToFloat(" :
+	                      type.basetype == SPIRType::FloatE3M2  ? "spvFloatE3M2ToFloat(" :
+	                      type.basetype == SPIRType::FloatUE8M0 ? "spvFloatUE8M0ToFloat(" :
+	                                                              "spvMXInt8ToFloat(";
+	return join(decoder, value, ")");
+}
+
+// Converts to or from an FP8 type (held as uchar bits), or from an OCP microscaling type, or returns an empty string
+// if neither type is either. FP8 values convert to half exactly; values convert to FP8 from float, rounding to nearest
+// even.
 string CompilerMSL::to_float8_conversion(const SPIRType &out_type, uint32_t arg, bool saturate)
 {
 	auto &in_type = expression_type(arg);
+	if (is_ocp_microscaling_type(out_type))
+		SPIRV_CROSS_THROW("Vulkan has no conversions to OCP microscaling types.");
+	if (is_ocp_microscaling_type(in_type))
+	{
+		// From OCP microscaling types: through float, to IEEE, FP8 or bfloat types.
+		auto value = to_ocp_microscaling_decode(in_type, to_unpacked_expression(arg));
+		if (out_type.basetype == SPIRType::FloatE4M3 || out_type.basetype == SPIRType::FloatE5M2)
+		{
+			add_spv_func_and_recompile(SPVFuncImplFloat8);
+			return join(out_type.basetype == SPIRType::FloatE4M3 ? "spvFloatToFloatE4M3(" : "spvFloatToFloatE5M2(",
+			            value, saturate ? ", true" : "", ")");
+		}
+		if (out_type.basetype == SPIRType::Float)
+			return value;
+		return join(type_to_glsl(out_type), "(", value, ")");
+	}
 	bool in_f8 = in_type.basetype == SPIRType::FloatE4M3 || in_type.basetype == SPIRType::FloatE5M2;
 	bool out_f8 = out_type.basetype == SPIRType::FloatE4M3 || out_type.basetype == SPIRType::FloatE5M2;
 	if (!in_f8 && !out_f8)
@@ -10115,7 +10195,7 @@ bool CompilerMSL::access_chain_is_float8_cooperative_matrix_element(const uint32
 string CompilerMSL::constant_expression_vector(const SPIRConstant &c, uint32_t vector)
 {
 	auto &type = get<SPIRType>(c.constant_type);
-	if (type.basetype != SPIRType::FloatE4M3 && type.basetype != SPIRType::FloatE5M2)
+	if (type.basetype != SPIRType::FloatE4M3 && type.basetype != SPIRType::FloatE5M2 && !is_ocp_microscaling_type(type))
 		return CompilerGLSL::constant_expression_vector(c, vector);
 
 	string res = c.vector_size() > 1 ? join(type_to_glsl(type), "(") : "";
@@ -12090,6 +12170,20 @@ void CompilerMSL::emit_instruction(const Instruction &instruction)
 		inherit_expression_dependencies(id, A);
 		inherit_expression_dependencies(id, B);
 		inherit_expression_dependencies(id, C);
+		break;
+	}
+
+	case OpBitcastExtractEXT:
+	{
+		// The bits of Base from Offset, as an FP4 or FP6 value (its bits, in a uchar), per component.
+		auto &result = get<SPIRType>(ops[0]);
+		auto &base = expression_type(ops[2]);
+		auto expr = join(type_to_glsl(result), "((", to_enclosed_unpacked_expression(ops[2]), " >> ",
+		                 base.width > 32 ? "ulong(" : "uint(", to_unpacked_expression(ops[3]), ")) & ",
+		                 (1u << result.width) - 1u, "u)");
+		emit_op(ops[0], ops[1], expr, should_forward(ops[2]) && should_forward(ops[3]));
+		inherit_expression_dependencies(ops[1], ops[2]);
+		inherit_expression_dependencies(ops[1], ops[3]);
 		break;
 	}
 
@@ -18489,6 +18583,15 @@ string CompilerMSL::type_to_glsl(const SPIRType &type, uint32_t id, bool member)
 		// copies and converts them), and conversions are spvFloatE4M3ToHalf() and spvFloatToFloatE4M3() etc.
 		type_name = "uchar";
 		break;
+	case SPIRType::FloatE2M1:
+	case SPIRType::FloatE2M3:
+	case SPIRType::FloatE3M2:
+	case SPIRType::FloatUE8M0:
+	case SPIRType::MXInt8:
+		// SPV_EXT_ocp_microscaling_types: likewise their bits (FP4 and FP6 in the low bits of a uchar). Vulkan only
+		// converts from them, with spvFloatE2M1ToFloat() etc.
+		type_name = "uchar";
+		break;
 	case SPIRType::AccelerationStructure:
 		if (msl_options.supports_msl_version(2, 4))
 			type_name = "raytracing::acceleration_structure<raytracing::instancing>";
@@ -19371,10 +19474,90 @@ string CompilerMSL::bitcast_glsl_op(const SPIRType &out_type, const SPIRType &in
 		return type_to_glsl(out_type);
 }
 
-bool CompilerMSL::emit_complex_bitcast(uint32_t, uint32_t, uint32_t)
+bool CompilerMSL::emit_complex_bitcast(uint32_t result_type, uint32_t id, uint32_t op0)
 {
-	// This is handled from the outside where we deal with PtrToU/UToPtr and friends.
-	return false;
+	// Pointers are handled from the outside where we deal with PtrToU/UToPtr and friends.
+	auto &out_type = get<SPIRType>(result_type);
+	auto &in_type = expression_type(op0);
+	if (!is_ocp_microscaling_type(out_type) && !is_ocp_microscaling_type(in_type))
+		return false;
+
+	// OCP microscaling values are their bits, FP4 and FP6 in the low bits of a uchar. A bitcast between types of
+	// the same size and number of components is one between the types holding them.
+	if (out_type.vecsize == in_type.vecsize && out_type.width == in_type.width)
+	{
+		auto out_name = type_to_glsl(out_type);
+		auto value = to_unpacked_expression(op0);
+		emit_op(result_type, id, out_name == type_to_glsl(in_type) ? value : join("as_type<", out_name, ">(", value, ")"),
+		        should_forward(op0));
+		inherit_expression_dependencies(id, op0);
+		return true;
+	}
+
+	// E8M0 and MXINT8 values are whole bytes, which as_type<>() reinterprets.
+	uint32_t in_width = in_type.width, out_width = out_type.width;
+	if (in_width >= 8 && out_width >= 8)
+		return false;
+
+	// FP4 and FP6 values aren't: the components of each side are consecutive bit fields, the first in the lowest
+	// bits, as for FP4 and FP6 vectors packed into integers and unpacked from them.
+	if (in_width * in_type.vecsize != out_width * out_type.vecsize)
+		SPIRV_CROSS_THROW("Bitcast between types of different sizes.");
+	const char *work = in_width > 32 || out_width > 32 ? "ulong" : "uint";
+	// Floating-point types that are themselves in MSL are reinterpreted as unsigned integers of their width.
+	auto msl_float = [](const SPIRType &type) {
+		return type.basetype == SPIRType::Half || type.basetype == SPIRType::Float ||
+		       type.basetype == SPIRType::Double || type.basetype == SPIRType::BFloat16;
+	};
+	auto unsigned_name = [](uint32_t width) {
+		return width == 64 ? "ulong" : width == 32 ? "uint" : width == 16 ? "ushort" : "uchar";
+	};
+	auto in_component = [&](uint32_t i) {
+		auto value = in_type.vecsize == 1 ? to_enclosed_unpacked_expression(op0) :
+		                                    to_extract_component_expression(op0, i);
+		if (msl_float(in_type))
+			value = join("as_type<", unsigned_name(in_width), ">(", value, ")");
+		string field = join(work, "(", value, ")");
+		// A signed input is masked to its own bits; FP4 and FP6 values have no others.
+		bool is_signed = in_type.basetype == SPIRType::SByte || in_type.basetype == SPIRType::Short ||
+		                 in_type.basetype == SPIRType::Int;
+		if (is_signed)
+			field = join("(", field, " & ", (1ull << in_width) - 1, "u)");
+		return field;
+	};
+
+	SPIRType out_scalar = out_type;
+	out_scalar.vecsize = 1;
+	auto out_scalar_name = type_to_glsl(out_scalar);
+	SmallVector<string> components;
+	for (uint32_t j = 0; j < out_type.vecsize; j++)
+	{
+		uint32_t out_lo = j * out_width, out_hi = out_lo + out_width;
+		string bits;
+		for (uint32_t i = 0; i < in_type.vecsize; i++)
+		{
+			uint32_t in_lo = i * in_width, in_hi = in_lo + in_width;
+			if (in_hi <= out_lo || in_lo >= out_hi)
+				continue;
+			string field = in_component(i);
+			if (in_lo > out_lo)
+				field = join("(", field, " << ", in_lo - out_lo, "u)");
+			else if (in_lo < out_lo)
+				field = join("(", field, " >> ", out_lo - in_lo, "u)");
+			bits = bits.empty() ? field : join(bits, " | ", field);
+		}
+		// Converting to an integer type keeps its bits; FP4 and FP6 values keep theirs.
+		if (out_width < 8)
+			bits = join("(", bits, ") & ", (1ull << out_width) - 1, "u");
+		if (msl_float(out_type))
+			components.push_back(join("as_type<", out_scalar_name, ">(", unsigned_name(out_width), "(", bits, "))"));
+		else
+			components.push_back(join(out_scalar_name, "(", bits, ")"));
+	}
+	auto expr = out_type.vecsize == 1 ? components.front() : join(type_to_glsl(out_type), "(", merge(components), ")");
+	emit_op(result_type, id, expr, should_forward(op0));
+	inherit_expression_dependencies(id, op0);
+	return true;
 }
 
 // The patch index as Metal sees it (counting across instances), for indexing per-patch buffers.

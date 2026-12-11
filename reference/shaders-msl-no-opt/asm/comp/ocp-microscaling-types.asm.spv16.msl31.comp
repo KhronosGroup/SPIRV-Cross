@@ -1,0 +1,324 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+template<typename T, uint Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+    
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+    
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+    
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+    
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+// E4M3 (OCP FP8): no infinities, 0x7f and 0xff are NaN, the largest finite value is 448.
+inline __attribute__((always_inline))
+half spvFloatE4M3ToHalf(uchar v)
+{
+    ushort s = ushort(v & 0x80u) << 8;
+    ushort em = v & 0x7fu;
+    if (em == 0x7fu)
+        return as_type<half>(ushort(s | 0x7e00u));
+    if (em >= 0x08u)
+        return as_type<half>(ushort(s | ((em << 7) + 0x2000u)));
+    half m = half(em) * 0.001953125h;
+    return s ? -m : m;
+}
+
+// E5M2 (OCP FP8) is the upper byte of a half.
+inline __attribute__((always_inline))
+half spvFloatE5M2ToHalf(uchar v)
+{
+    return as_type<half>(ushort(ushort(v) << 8));
+}
+
+template<uint N>
+vec<half, N> spvFloatE4M3ToHalf(vec<uchar, N> v)
+{
+    vec<half, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvFloatE4M3ToHalf(v[i]);
+    return r;
+}
+
+template<uint N>
+vec<half, N> spvFloatE5M2ToHalf(vec<uchar, N> v)
+{
+    vec<half, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvFloatE5M2ToHalf(v[i]);
+    return r;
+}
+
+// Rounds to nearest even. NaN is NaN. Values out of range, and infinities, are the largest finite value
+// if saturate is set, and otherwise overflow_code: NaN for E4M3, infinity for E5M2.
+inline __attribute__((always_inline))
+uchar spvFloatToFloat8(float x, uint mantissa_bits, uint bias, uint max_code, uint overflow_code, bool saturate)
+{
+    uint u = as_type<uint>(x);
+    uint s = (u >> 24) & 0x80u;
+    uint a = u & 0x7fffffffu;
+    if (a > 0x7f800000u)
+        return uchar(s | 0x7fu);
+    uint code;
+    if (a == 0x7f800000u)
+        code = max_code + 1u;
+    else if (a < ((128u - bias) << 23))
+    {
+        // Below the smallest normal FP8 value: count its units (a count of 2^mantissa_bits is that value).
+        code = uint(rint(as_type<float>(a) * float(1u << (bias - 1u + mantissa_bits))));
+    }
+    else
+    {
+        uint shift = 23u - mantissa_bits;
+        code = (a + (1u << (shift - 1u)) - 1u + ((a >> shift) & 1u)) >> shift;
+        code -= (127u - bias) << mantissa_bits;
+    }
+    if (code > max_code)
+        code = saturate ? max_code : overflow_code;
+    return uchar(s | code);
+}
+
+inline __attribute__((always_inline))
+uchar spvFloatToFloatE4M3(float x, bool saturate = false)
+{
+    return spvFloatToFloat8(x, 3u, 7u, 0x7eu, 0x7fu, saturate);
+}
+
+inline __attribute__((always_inline))
+uchar spvFloatToFloatE5M2(float x, bool saturate = false)
+{
+    return spvFloatToFloat8(x, 2u, 15u, 0x7bu, 0x7cu, saturate);
+}
+
+template<uint N>
+vec<uchar, N> spvFloatToFloatE4M3(vec<float, N> x, bool saturate = false)
+{
+    vec<uchar, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvFloatToFloatE4M3(x[i], saturate);
+    return r;
+}
+
+template<uint N>
+vec<uchar, N> spvFloatToFloatE5M2(vec<float, N> x, bool saturate = false)
+{
+    vec<uchar, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvFloatToFloatE5M2(x[i], saturate);
+    return r;
+}
+
+// The halfs an FP8 cooperative matrix holds.
+inline __attribute__((always_inline))
+half spvQuantizeFloatE4M3(float x, bool saturate = false)
+{
+    return spvFloatE4M3ToHalf(spvFloatToFloatE4M3(x, saturate));
+}
+
+inline __attribute__((always_inline))
+half spvQuantizeFloatE5M2(float x, bool saturate = false)
+{
+    return spvFloatE5M2ToHalf(spvFloatToFloatE5M2(x, saturate));
+}
+
+inline __attribute__((always_inline))
+float spvOCPSmallFloatToFloat(uint v, uint ebits, uint mbits, int bias)
+{
+    uint m = v & ((1u << mbits) - 1u);
+    uint e = (v >> mbits) & ((1u << ebits) - 1u);
+    float r = ldexp(float(e != 0u ? (m | (1u << mbits)) : m), int(max(e, 1u)) - bias - int(mbits));
+    return ((v >> (ebits + mbits)) & 1u) != 0u ? -r : r;
+}
+
+inline __attribute__((always_inline))
+float spvFloatE2M1ToFloat(uchar v)
+{
+    return spvOCPSmallFloatToFloat(v, 2u, 1u, 1);
+}
+
+template<uint N>
+vec<float, N> spvFloatE2M1ToFloat(vec<uchar, N> v)
+{
+    vec<float, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvFloatE2M1ToFloat(v[i]);
+    return r;
+}
+
+inline __attribute__((always_inline))
+float spvFloatE2M3ToFloat(uchar v)
+{
+    return spvOCPSmallFloatToFloat(v, 2u, 3u, 1);
+}
+
+template<uint N>
+vec<float, N> spvFloatE2M3ToFloat(vec<uchar, N> v)
+{
+    vec<float, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvFloatE2M3ToFloat(v[i]);
+    return r;
+}
+
+inline __attribute__((always_inline))
+float spvFloatE3M2ToFloat(uchar v)
+{
+    return spvOCPSmallFloatToFloat(v, 3u, 2u, 3);
+}
+
+template<uint N>
+vec<float, N> spvFloatE3M2ToFloat(vec<uchar, N> v)
+{
+    vec<float, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvFloatE3M2ToFloat(v[i]);
+    return r;
+}
+
+inline __attribute__((always_inline))
+float spvFloatUE8M0ToFloat(uchar v)
+{
+    return as_type<float>(v == 0xffu ? 0x7fc00000u : v == 0u ? 0x00400000u : uint(v) << 23);
+}
+
+template<uint N>
+vec<float, N> spvFloatUE8M0ToFloat(vec<uchar, N> v)
+{
+    vec<float, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvFloatUE8M0ToFloat(v[i]);
+    return r;
+}
+
+inline __attribute__((always_inline))
+float spvMXInt8ToFloat(uchar v)
+{
+    return float(as_type<char>(v)) * 0.015625f;
+}
+
+template<uint N>
+vec<float, N> spvMXInt8ToFloat(vec<uchar, N> v)
+{
+    vec<float, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvMXInt8ToFloat(v[i]);
+    return r;
+}
+
+struct Scales
+{
+    uchar e8[1];
+};
+
+struct Ints
+{
+    uchar mx[1];
+};
+
+struct Out
+{
+    float o[1];
+};
+
+struct Half
+{
+    half h[1];
+};
+
+struct BFloat
+{
+    bfloat bf[1];
+};
+
+struct Bytes
+{
+    uchar b[1];
+};
+
+constant spvUnsafeArray<uchar, 2> _306 = spvUnsafeArray<uchar, 2>({ uchar(13), uchar(1) });
+constant spvUnsafeArray<uchar, 2> _325 = spvUnsafeArray<uchar, 2>({ uchar(125), uchar(129) });
+constant spvUnsafeArray<uchar, 2> _337 = spvUnsafeArray<uchar, 2>({ uchar(127), uchar(160) });
+
+kernel void main0(device Scales& _22 [[buffer(0)]], device Ints& _35 [[buffer(1)]], device Out& _44 [[buffer(2)]], device Half& _57 [[buffer(3)]], device BFloat& _67 [[buffer(4)]], device Bytes& _113 [[buffer(5)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+{
+    uint i = gl_GlobalInvocationID.x;
+    uchar s = _22.e8[i];
+    uchar m = _35.mx[i];
+    _44.o[i] = spvFloatUE8M0ToFloat(s) * spvMXInt8ToFloat(m);
+    _57.h[i] = half(spvMXInt8ToFloat(m));
+    _67.bf[i] = bfloat(spvFloatUE8M0ToFloat(s));
+    uchar4 sv = uchar4(s, _22.e8[i + 1u], _22.e8[i + 2u], _22.e8[i + 3u]);
+    float4 v = spvFloatUE8M0ToFloat(sv);
+    _44.o[i + 1u] = v.w;
+    uchar s43 = spvFloatToFloatE4M3(spvFloatUE8M0ToFloat(s), true);
+    _113.b[i] = uchar(as_type<uchar>(s43) + as_type<uchar>(spvFloatToFloatE5M2(spvMXInt8ToFloat(m))));
+    _22.e8[i] = _113.b[i];
+    _35.mx[i] = _35.mx[i + 1u];
+    _113.b[i + 1u] = uchar(s + m);
+    uchar f4 = uchar((_113.b[i] >> uint(i & 3u)) & 15u);
+    uchar2 f6 = uchar2((uchar2(_113.b[i], _113.b[i + 1u]) >> uint(2u)) & 63u);
+    uchar f6b = uchar((uchar(char(_113.b[i + 2u])) >> uint(1u)) & 63u);
+    _44.o[i + 2u] = (spvFloatE2M1ToFloat(f4) + spvFloatE2M3ToFloat(f6.y)) + spvFloatE3M2ToFloat(f6b);
+    _113.b[i + 2u] = as_type<uchar>(spvFloatToFloatE5M2(spvFloatE2M3ToFloat(f6.x)));
+    uchar2 n = uchar2(uchar((uint(_113.b[i])) & 15u), uchar(((uint(_113.b[i]) >> 4u)) & 15u));
+    uchar2 _210 = uchar2(f4, n.x);
+    _113.b[i + 3u] = uchar(uint(_210.x) | (uint(_210.y) << 4u));
+    uchar3 _228 = uchar3(_113.b[i], _113.b[i + 1u], _113.b[i + 2u]);
+    uchar4 q = uchar4(uchar((uint(_228.x)) & 63u), uchar(((uint(_228.x) >> 6u) | (uint(_228.y) << 2u)) & 63u), uchar(((uint(_228.y) >> 4u) | (uint(_228.z) << 4u)) & 63u), uchar(((uint(_228.z) >> 2u)) & 63u));
+    uchar3 r = uchar3(uchar(uint(q.wzyx.x) | (uint(q.wzyx.y) << 6u)), uchar((uint(q.wzyx.y) >> 2u) | (uint(q.wzyx.z) << 4u)), uchar((uint(q.wzyx.z) >> 4u) | (uint(q.wzyx.w) << 2u)));
+    _113.b[i + 4u] = uchar(uchar(r.x ^ r.y) ^ r.z);
+    ushort _255 = ushort(_113.b[i]);
+    uchar4 n4 = uchar4(uchar((uint(_255)) & 15u), uchar(((uint(_255) >> 4u)) & 15u), uchar(((uint(_255) >> 8u)) & 15u), uchar(((uint(_255) >> 12u)) & 15u));
+    _44.o[i + 3u] = spvFloatE2M1ToFloat(n4.z);
+    spvUnsafeArray<uchar, 4> table;
+    for (uint j = 0u; j < 4u; j++)
+    {
+        table[j] = uchar((uchar(j) >> uint(0u)) & 15u);
+    }
+    uchar _288;
+    if ((i & 1u) != 0u)
+    {
+        _288 = table[i & 3u];
+    }
+    else
+    {
+        _288 = f4;
+    }
+    _44.o[i + 4u] = spvFloatE2M1ToFloat(_288);
+    _44.o[i + 5u] = ((spvFloatE2M1ToFloat(_306[i & 1u]) + spvFloatE2M3ToFloat(uchar2(uchar(31), uchar(33))[i & 1u])) + spvFloatUE8M0ToFloat(_325[i & 1u])) + spvMXInt8ToFloat(_337[i & 1u]);
+}
+

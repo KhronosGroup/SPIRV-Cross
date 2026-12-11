@@ -842,6 +842,7 @@ protected:
 		SPVFuncImplQuantizeToF16,
 		SPVFuncImplFloat8,
 		SPVFuncImplCooperativeMatrixCoordinate,
+		SPVFuncImplOCPMicroscaling,
 		SPVFuncImplCubemapTo2DArrayFace,
 		SPVFuncImplStorageMatrix, // Allow threadgroup construction of matrices
 		SPVFuncImplInverse4x4,
@@ -1212,6 +1213,8 @@ protected:
 	bool maybe_emit_cooperative_matrix_op(const Instruction &instruction);
 	std::string to_float8_conversion(const SPIRType &out_type, uint32_t arg, bool saturate);
 	std::string to_float8_quantize(const SPIRType &type, const std::string &value, bool saturate);
+	static bool is_ocp_microscaling_type(const SPIRType &type);
+	std::string to_ocp_microscaling_decode(const SPIRType &type, const std::string &value);
 	std::string to_cooperative_matrix_scalar(uint32_t matrix, const std::string &index);
 	std::string from_cooperative_matrix_scalar(const SPIRType &component, const std::string &value);
 	std::string to_cooperative_matrix_shuffle(SPIRType::BaseType basetype, const std::string &value,
