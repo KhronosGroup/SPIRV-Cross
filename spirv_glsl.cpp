@@ -18551,6 +18551,11 @@ void CompilerGLSL::emit_function(SPIRFunction &func, const Bitset &return_flags)
 
 				emit_function(get<SPIRFunction>(id), ir.meta[ops[1]].decoration.decoration_flags);
 			}
+			else if (uint32_t callee = get_cooperative_matrix_callee(op, ops, i.length))
+			{
+				// Cooperative matrix reductions and per-element operations call a function on components.
+				emit_function(get<SPIRFunction>(callee), Bitset());
+			}
 		}
 	}
 

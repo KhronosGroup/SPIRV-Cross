@@ -1,0 +1,327 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+#include <metal_simdgroup_matrix>
+
+using namespace metal;
+
+// E4M3 (OCP FP8): no infinities, 0x7f and 0xff are NaN, the largest finite value is 448.
+inline __attribute__((always_inline))
+half spvFloatE4M3ToHalf(uchar v)
+{
+    ushort s = ushort(v & 0x80u) << 8;
+    ushort em = v & 0x7fu;
+    if (em == 0x7fu)
+        return as_type<half>(ushort(s | 0x7e00u));
+    if (em >= 0x08u)
+        return as_type<half>(ushort(s | ((em << 7) + 0x2000u)));
+    half m = half(em) * 0.001953125h;
+    return s ? -m : m;
+}
+
+// E5M2 (OCP FP8) is the upper byte of a half.
+inline __attribute__((always_inline))
+half spvFloatE5M2ToHalf(uchar v)
+{
+    return as_type<half>(ushort(ushort(v) << 8));
+}
+
+template<uint N>
+vec<half, N> spvFloatE4M3ToHalf(vec<uchar, N> v)
+{
+    vec<half, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvFloatE4M3ToHalf(v[i]);
+    return r;
+}
+
+template<uint N>
+vec<half, N> spvFloatE5M2ToHalf(vec<uchar, N> v)
+{
+    vec<half, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvFloatE5M2ToHalf(v[i]);
+    return r;
+}
+
+// Rounds to nearest even. NaN is NaN. Values out of range, and infinities, are the largest finite value
+// if saturate is set, and otherwise overflow_code: NaN for E4M3, infinity for E5M2.
+inline __attribute__((always_inline))
+uchar spvFloatToFloat8(float x, uint mantissa_bits, uint bias, uint max_code, uint overflow_code, bool saturate)
+{
+    uint u = as_type<uint>(x);
+    uint s = (u >> 24) & 0x80u;
+    uint a = u & 0x7fffffffu;
+    if (a > 0x7f800000u)
+        return uchar(s | 0x7fu);
+    uint code;
+    if (a == 0x7f800000u)
+        code = max_code + 1u;
+    else if (a < ((128u - bias) << 23))
+    {
+        // Below the smallest normal FP8 value: count its units (a count of 2^mantissa_bits is that value).
+        code = uint(rint(as_type<float>(a) * float(1u << (bias - 1u + mantissa_bits))));
+    }
+    else
+    {
+        uint shift = 23u - mantissa_bits;
+        code = (a + (1u << (shift - 1u)) - 1u + ((a >> shift) & 1u)) >> shift;
+        code -= (127u - bias) << mantissa_bits;
+    }
+    if (code > max_code)
+        code = saturate ? max_code : overflow_code;
+    return uchar(s | code);
+}
+
+inline __attribute__((always_inline))
+uchar spvFloatToFloatE4M3(float x, bool saturate = false)
+{
+    return spvFloatToFloat8(x, 3u, 7u, 0x7eu, 0x7fu, saturate);
+}
+
+inline __attribute__((always_inline))
+uchar spvFloatToFloatE5M2(float x, bool saturate = false)
+{
+    return spvFloatToFloat8(x, 2u, 15u, 0x7bu, 0x7cu, saturate);
+}
+
+template<uint N>
+vec<uchar, N> spvFloatToFloatE4M3(vec<float, N> x, bool saturate = false)
+{
+    vec<uchar, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvFloatToFloatE4M3(x[i], saturate);
+    return r;
+}
+
+template<uint N>
+vec<uchar, N> spvFloatToFloatE5M2(vec<float, N> x, bool saturate = false)
+{
+    vec<uchar, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvFloatToFloatE5M2(x[i], saturate);
+    return r;
+}
+
+// The halfs an FP8 cooperative matrix holds.
+inline __attribute__((always_inline))
+half spvQuantizeFloatE4M3(float x, bool saturate = false)
+{
+    return spvFloatE4M3ToHalf(spvFloatToFloatE4M3(x, saturate));
+}
+
+inline __attribute__((always_inline))
+half spvQuantizeFloatE5M2(float x, bool saturate = false)
+{
+    return spvFloatE5M2ToHalf(spvFloatToFloatE5M2(x, saturate));
+}
+
+static inline __attribute__((always_inline))
+uint2 spvCooperativeMatrixCoordinate(uint lane, uint index)
+{
+    return uint2((lane >> 4u) * 4u + ((lane >> 1u) & 3u), ((lane >> 3u) & 1u) * 4u + (lane & 1u) * 2u + index);
+}
+
+struct H
+{
+    half h[1];
+};
+
+struct BF
+{
+    bfloat bf[1];
+};
+
+struct E
+{
+    uchar e[1];
+};
+
+struct Out
+{
+    float o[1];
+};
+
+static inline __attribute__((always_inline))
+half sumHalf(half x, half y)
+{
+    return x + y;
+}
+
+static inline __attribute__((always_inline))
+bfloat maxBfloat(bfloat x, bfloat y)
+{
+    return bfloat(fast::max(float(x), float(y)));
+}
+
+static inline __attribute__((always_inline))
+bfloat negateBfloat(uint row, uint col, bfloat x)
+{
+    return bfloat(-float(x));
+}
+
+static inline __attribute__((always_inline))
+uchar maxE4M3(uchar x, uchar y)
+{
+    return (float(spvFloatE4M3ToHalf(x)) > float(spvFloatE4M3ToHalf(y))) ? x : y;
+}
+
+static inline __attribute__((always_inline))
+uchar timesRow(uint row, uint col, uchar x)
+{
+    return spvFloatToFloatE4M3(float(float(spvFloatE4M3ToHalf(x)) * float(row)));
+}
+
+kernel void main0(device H& _74 [[buffer(0)]], device BF& _94 [[buffer(1)]], device E& _125 [[buffer(2)]], device Out& _197 [[buffer(3)]], uint gl_SubgroupInvocationID [[thread_index_in_simdgroup]])
+{
+    simdgroup_half8x8 _80;
+    simdgroup_load(_80, &_74.h[0u], 8u);
+    simdgroup_half8x8 mh = _80;
+    simdgroup_half8x8 _84;
+    {
+        half spvValue = sumHalf(mh.thread_elements()[0u], mh.thread_elements()[1u]);
+        spvValue = sumHalf(spvValue, simd_shuffle_xor(spvValue, ushort(1)));
+        spvValue = sumHalf(spvValue, simd_shuffle_xor(spvValue, ushort(8)));
+        _84.thread_elements()[0u] = spvValue;
+        _84.thread_elements()[1u] = spvValue;
+    }
+    simdgroup_half8x8 rh = _84;
+    simdgroup_store(rh, &_74.h[64u], 8u);
+    simdgroup_bfloat8x8 _97;
+    simdgroup_load(_97, &_94.bf[0u], 8u);
+    simdgroup_bfloat8x8 mb = _97;
+    simdgroup_bfloat8x8 _101;
+    {
+        bfloat spvValue0 = mb.thread_elements()[0u];
+        spvValue0 = maxBfloat(spvValue0, as_type<bfloat>(simd_shuffle_xor(as_type<ushort>(spvValue0), ushort(2))));
+        spvValue0 = maxBfloat(spvValue0, as_type<bfloat>(simd_shuffle_xor(as_type<ushort>(spvValue0), ushort(4))));
+        spvValue0 = maxBfloat(spvValue0, as_type<bfloat>(simd_shuffle_xor(as_type<ushort>(spvValue0), ushort(16))));
+        _101.thread_elements()[0u] = spvValue0;
+        bfloat spvValue1 = mb.thread_elements()[1u];
+        spvValue1 = maxBfloat(spvValue1, as_type<bfloat>(simd_shuffle_xor(as_type<ushort>(spvValue1), ushort(2))));
+        spvValue1 = maxBfloat(spvValue1, as_type<bfloat>(simd_shuffle_xor(as_type<ushort>(spvValue1), ushort(4))));
+        spvValue1 = maxBfloat(spvValue1, as_type<bfloat>(simd_shuffle_xor(as_type<ushort>(spvValue1), ushort(16))));
+        _101.thread_elements()[1u] = spvValue1;
+    }
+    simdgroup_bfloat8x8 cb = _101;
+    simdgroup_store(cb, &_94.bf[64u], 8u);
+    simdgroup_bfloat8x8 _109;
+    {
+        uint2 spvCoord = spvCooperativeMatrixCoordinate(gl_SubgroupInvocationID, 0u);
+        uint spvSource0 = (spvCoord.y >> 2u) * 16u + (spvCoord.y & 3u) * 2u + (spvCoord.x >> 2u) * 8u + ((spvCoord.x >> 1u) & 1u);
+        bfloat spvComponent0_0 = as_type<bfloat>(simd_shuffle(as_type<ushort>(mb.thread_elements()[0u]), ushort(spvSource0)));
+        bfloat spvComponent0_1 = as_type<bfloat>(simd_shuffle(as_type<ushort>(mb.thread_elements()[1u]), ushort(spvSource0)));
+        _109.thread_elements()[0u] = ((spvCoord.x & 1u) != 0u ? spvComponent0_1 : spvComponent0_0);
+        uint spvSource1 = ((spvCoord.y + 1u) >> 2u) * 16u + ((spvCoord.y + 1u) & 3u) * 2u + (spvCoord.x >> 2u) * 8u + ((spvCoord.x >> 1u) & 1u);
+        bfloat spvComponent1_0 = as_type<bfloat>(simd_shuffle(as_type<ushort>(mb.thread_elements()[0u]), ushort(spvSource1)));
+        bfloat spvComponent1_1 = as_type<bfloat>(simd_shuffle(as_type<ushort>(mb.thread_elements()[1u]), ushort(spvSource1)));
+        _109.thread_elements()[1u] = ((spvCoord.x & 1u) != 0u ? spvComponent1_1 : spvComponent1_0);
+    }
+    simdgroup_bfloat8x8 tb = _109;
+    simdgroup_store(tb, &_94.bf[128u], 8u);
+    simdgroup_bfloat8x8 _115;
+    {
+        uint2 spvCoord0 = spvCooperativeMatrixCoordinate(gl_SubgroupInvocationID, 0u);
+        _115.thread_elements()[0u] = negateBfloat(uint(spvCoord0.x), uint(spvCoord0.y), mb.thread_elements()[0u]);
+        uint2 spvCoord1 = spvCooperativeMatrixCoordinate(gl_SubgroupInvocationID, 1u);
+        _115.thread_elements()[1u] = negateBfloat(uint(spvCoord1.x), uint(spvCoord1.y), mb.thread_elements()[1u]);
+    }
+    simdgroup_bfloat8x8 nb = _115;
+    simdgroup_store(nb, &_94.bf[192u], 8u);
+    simdgroup_half8x8 _128;
+    {
+        uint spvLane = simd_prefix_exclusive_sum(1u);
+        uint spvRow = (spvLane >> 4u) * 4u + ((spvLane >> 1u) & 3u);
+        uint spvCol = ((spvLane >> 3u) & 1u) * 4u + (spvLane & 1u) * 2u;
+        for (uint spvI = 0u; spvI < 2u; spvI++)
+        {
+            _128.thread_elements()[spvI] = spvFloatE4M3ToHalf(reinterpret_cast<device uchar*>(&_125.e[0u])[spvRow * 8u + spvCol + spvI]);
+        }
+    }
+    simdgroup_half8x8 me = _128;
+    simdgroup_half8x8 _132;
+    {
+        uchar spvValue = maxE4M3(spvFloatToFloatE4M3(float(me.thread_elements()[0u])), spvFloatToFloatE4M3(float(me.thread_elements()[1u])));
+        spvValue = maxE4M3(spvValue, uchar(simd_shuffle_xor(ushort(spvValue), ushort(1))));
+        spvValue = maxE4M3(spvValue, uchar(simd_shuffle_xor(ushort(spvValue), ushort(8))));
+        spvValue = maxE4M3(spvValue, uchar(simd_shuffle_xor(ushort(spvValue), ushort(2))));
+        spvValue = maxE4M3(spvValue, uchar(simd_shuffle_xor(ushort(spvValue), ushort(4))));
+        spvValue = maxE4M3(spvValue, uchar(simd_shuffle_xor(ushort(spvValue), ushort(16))));
+        _132.thread_elements()[0u] = spvFloatE4M3ToHalf(spvValue);
+        _132.thread_elements()[1u] = spvFloatE4M3ToHalf(spvValue);
+    }
+    simdgroup_half8x8 ae = _132;
+    {
+        uint spvLane = simd_prefix_exclusive_sum(1u);
+        uint spvRow = (spvLane >> 4u) * 4u + ((spvLane >> 1u) & 3u);
+        uint spvCol = ((spvLane >> 3u) & 1u) * 4u + (spvLane & 1u) * 2u;
+        for (uint spvI = 0u; spvI < 2u; spvI++)
+        {
+            reinterpret_cast<device uchar*>(&_125.e[64u])[spvRow * 8u + spvCol + spvI] = spvFloatToFloatE4M3(float(ae.thread_elements()[spvI]));
+        }
+    }
+    simdgroup_half8x8 _139;
+    {
+        uint2 spvCoord = spvCooperativeMatrixCoordinate(gl_SubgroupInvocationID, 0u);
+        uint spvSource0 = (spvCoord.y >> 2u) * 16u + (spvCoord.y & 3u) * 2u + (spvCoord.x >> 2u) * 8u + ((spvCoord.x >> 1u) & 1u);
+        half spvComponent0_0 = simd_shuffle(me.thread_elements()[0u], ushort(spvSource0));
+        half spvComponent0_1 = simd_shuffle(me.thread_elements()[1u], ushort(spvSource0));
+        _139.thread_elements()[0u] = ((spvCoord.x & 1u) != 0u ? spvComponent0_1 : spvComponent0_0);
+        uint spvSource1 = ((spvCoord.y + 1u) >> 2u) * 16u + ((spvCoord.y + 1u) & 3u) * 2u + (spvCoord.x >> 2u) * 8u + ((spvCoord.x >> 1u) & 1u);
+        half spvComponent1_0 = simd_shuffle(me.thread_elements()[0u], ushort(spvSource1));
+        half spvComponent1_1 = simd_shuffle(me.thread_elements()[1u], ushort(spvSource1));
+        _139.thread_elements()[1u] = ((spvCoord.x & 1u) != 0u ? spvComponent1_1 : spvComponent1_0);
+    }
+    simdgroup_half8x8 te = _139;
+    {
+        uint spvLane = simd_prefix_exclusive_sum(1u);
+        uint spvRow = (spvLane >> 4u) * 4u + ((spvLane >> 1u) & 3u);
+        uint spvCol = ((spvLane >> 3u) & 1u) * 4u + (spvLane & 1u) * 2u;
+        for (uint spvI = 0u; spvI < 2u; spvI++)
+        {
+            reinterpret_cast<device uchar*>(&_125.e[128u])[spvRow * 8u + spvCol + spvI] = spvFloatToFloatE4M3(float(te.thread_elements()[spvI]));
+        }
+    }
+    simdgroup_half8x8 _144;
+    {
+        uint2 spvCoord0 = spvCooperativeMatrixCoordinate(gl_SubgroupInvocationID, 0u);
+        _144.thread_elements()[0u] = spvFloatE4M3ToHalf(timesRow(uint(spvCoord0.x), uint(spvCoord0.y), spvFloatToFloatE4M3(float(me.thread_elements()[0u]))));
+        uint2 spvCoord1 = spvCooperativeMatrixCoordinate(gl_SubgroupInvocationID, 1u);
+        _144.thread_elements()[1u] = spvFloatE4M3ToHalf(timesRow(uint(spvCoord1.x), uint(spvCoord1.y), spvFloatToFloatE4M3(float(me.thread_elements()[1u]))));
+    }
+    simdgroup_half8x8 pe = _144;
+    {
+        uint spvLane = simd_prefix_exclusive_sum(1u);
+        uint spvRow = (spvLane >> 4u) * 4u + ((spvLane >> 1u) & 3u);
+        uint spvCol = ((spvLane >> 3u) & 1u) * 4u + (spvLane & 1u) * 2u;
+        for (uint spvI = 0u; spvI < 2u; spvI++)
+        {
+            reinterpret_cast<device uchar*>(&_125.e[192u])[spvRow * 8u + spvCol + spvI] = spvFloatToFloatE4M3(float(pe.thread_elements()[spvI]));
+        }
+    }
+    simdgroup_float8x8 _151;
+    {
+        uint2 spvCoord = spvCooperativeMatrixCoordinate(gl_SubgroupInvocationID, 0u);
+        uint spvSource0 = (spvCoord.y >> 2u) * 16u + (spvCoord.y & 3u) * 2u + (spvCoord.x >> 2u) * 8u + ((spvCoord.x >> 1u) & 1u);
+        half spvComponent0_0 = simd_shuffle(me.thread_elements()[0u], ushort(spvSource0));
+        half spvComponent0_1 = simd_shuffle(me.thread_elements()[1u], ushort(spvSource0));
+        _151.thread_elements()[0u] = float(((spvCoord.x & 1u) != 0u ? spvComponent0_1 : spvComponent0_0));
+        uint spvSource1 = ((spvCoord.y + 1u) >> 2u) * 16u + ((spvCoord.y + 1u) & 3u) * 2u + (spvCoord.x >> 2u) * 8u + ((spvCoord.x >> 1u) & 1u);
+        half spvComponent1_0 = simd_shuffle(me.thread_elements()[0u], ushort(spvSource1));
+        half spvComponent1_1 = simd_shuffle(me.thread_elements()[1u], ushort(spvSource1));
+        _151.thread_elements()[1u] = float(((spvCoord.x & 1u) != 0u ? spvComponent1_1 : spvComponent1_0));
+    }
+    simdgroup_float8x8 tf = _151;
+    simdgroup_float8x8 twice;
+    for (uint i = 0u; i < uint(int(uint(2))); i++)
+    {
+        uint2 rc = spvCooperativeMatrixCoordinate(gl_SubgroupInvocationID, uint(i));
+        twice.thread_elements()[i] = (rc.x == rc.y) ? 2.0 : 0.0;
+    }
+    simdgroup_float8x8 _192;
+    simdgroup_multiply_accumulate(_192, twice, tf, make_filled_simdgroup_matrix<float, 8, 8>(0));
+    simdgroup_float8x8 d = _192;
+    simdgroup_store(d, &_197.o[0u], 8u);
+}
+

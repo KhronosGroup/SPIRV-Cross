@@ -2121,6 +2121,27 @@ void CompilerMSL::extract_global_variables_from_function(uint32_t func_id, std::
 				break;
 			}
 
+			case OpCooperativeMatrixReduceEXT:
+			case OpCooperativeMatrixPerElementOpEXT:
+			{
+				// The function called on components, and a per-element operation's other operands.
+				uint32_t inner_func_id = get_cooperative_matrix_callee(op, ops, i.length);
+				if (!inner_func_id)
+					break;
+				if (op == OpCooperativeMatrixPerElementOpEXT)
+				{
+					added_arg_ids.insert(builtin_subgroup_invocation_id_id);
+					for (uint32_t arg_idx = 4; arg_idx < i.length; arg_idx++)
+						if (global_var_ids.count(ops[arg_idx]))
+							added_arg_ids.insert(ops[arg_idx]);
+				}
+				std::set<uint32_t> inner_func_args;
+				extract_global_variables_from_function(inner_func_id, inner_func_args, global_var_ids,
+				                                       processed_func_ids);
+				added_arg_ids.insert(inner_func_args.begin(), inner_func_args.end());
+				break;
+			}
+
 			case OpStore:
 			{
 				uint32_t base_id = ops[0];
@@ -2240,10 +2261,18 @@ void CompilerMSL::extract_global_variables_from_function(uint32_t func_id, std::
 			}
 
 			case OpGroupNonUniformInverseBallot:
+			case OpCooperativeMatrixGetCoordinateEXT:
 			{
 				added_arg_ids.insert(builtin_subgroup_invocation_id_id);
 				break;
 			}
+
+			case OpCooperativeMatrixConvertUseEXT:
+			case OpFConvert:
+				// A transpose moves components by lane.
+				if (has_decoration(ops[1], DecorationCooperativeMatrixTransposeEXT))
+					added_arg_ids.insert(builtin_subgroup_invocation_id_id);
+				break;
 
 			case OpGroupNonUniformBallotFindLSB:
 			case OpGroupNonUniformBallotFindMSB:
@@ -6700,6 +6729,17 @@ void CompilerMSL::emit_custom_functions()
 			statement("");
 			break;
 
+		case SPVFuncImplCooperativeMatrixCoordinate:
+			// The row and column of the component an invocation holds at an index of thread_elements() in a
+			// simdgroup_matrix<T, 8, 8>.
+			statement(k_force_inline);
+			statement("uint2 spvCooperativeMatrixCoordinate(uint lane, uint index)");
+			begin_scope();
+			statement("return uint2((lane >> 4u) * 4u + ((lane >> 1u) & 3u), ((lane >> 3u) & 1u) * 4u + (lane & 1u) * 2u + index);");
+			end_scope();
+			statement("");
+			break;
+
 		case SPVFuncImplFloat8:
 		{
 			// SPV_EXT_float8: an FP8 value is held as its bits. Every E4M3 and E5M2 value is a half.
@@ -10292,10 +10332,17 @@ bool CompilerMSL::maybe_emit_cooperative_matrix_op(const Instruction &instructio
 	{
 		auto &component = get<SPIRType>(type->parent_type);
 		auto &in_component = get<SPIRType>(expression_type(ops[2]).parent_type);
+		bool saturate = has_decoration(result_id, DecorationSaturatedToLargestFloat8NormalConversionEXT);
+		if (has_decoration(result_id, DecorationCooperativeMatrixTransposeEXT))
+		{
+			emit_cooperative_matrix_transpose(result_type, result_id, ops[2], saturate);
+			break;
+		}
+		// A conversion may also change the matrix's use (SPV_EXT_cooperative_matrix_maintenance1): every use has
+		// the same layout.
 		if (component.basetype == SPIRType::FloatE4M3 || component.basetype == SPIRType::FloatE5M2)
 		{
 			// Round each component to the FP8 type.
-			bool saturate = has_decoration(result_id, DecorationSaturatedToLargestFloat8NormalConversionEXT);
 			emit_uninitialized_temporary_expression(result_type, result_id);
 			for (uint32_t i = 0; i < k_cooperative_matrix_components_per_thread; i++)
 			{
@@ -10347,11 +10394,225 @@ bool CompilerMSL::maybe_emit_cooperative_matrix_op(const Instruction &instructio
 		break;
 	}
 
+	case OpCooperativeMatrixConvertUseEXT:
+		// Every use of a simdgroup_matrix has the same layout, so only a transpose moves components.
+		if (has_decoration(result_id, DecorationCooperativeMatrixTransposeEXT))
+			emit_cooperative_matrix_transpose(result_type, result_id, ops[2], false);
+		else
+		{
+			emit_op(result_type, result_id, to_unpacked_expression(ops[2]), should_forward(ops[2]));
+			inherit_expression_dependencies(result_id, ops[2]);
+		}
+		break;
+
+	case OpCooperativeMatrixReduceEXT:
+		emit_cooperative_matrix_reduce(result_type, result_id, ops[2], ops[3], ops[4]);
+		break;
+
+	case OpCooperativeMatrixPerElementOpEXT:
+		emit_cooperative_matrix_per_element_op(result_type, result_id, ops, instruction.length);
+		break;
+
 	default:
 		SPIRV_CROSS_THROW("Unsupported operation on cooperative matrix in MSL backend.");
 	}
 
 	return true;
+}
+
+// A matrix component as the scalar component type: the FP8 bits of the half an FP8 matrix holds.
+string CompilerMSL::to_cooperative_matrix_scalar(uint32_t matrix, const string &index)
+{
+	auto &component = get<SPIRType>(expression_type(matrix).parent_type);
+	auto value = to_cooperative_matrix_component(matrix, index);
+	if (component.basetype != SPIRType::FloatE4M3 && component.basetype != SPIRType::FloatE5M2)
+		return value;
+	add_spv_func_and_recompile(SPVFuncImplFloat8);
+	return join(component.basetype == SPIRType::FloatE4M3 ? "spvFloatToFloatE4M3(" : "spvFloatToFloatE5M2(", "float(",
+	            value, "))");
+}
+
+// A scalar of the component type as the component a matrix holds.
+string CompilerMSL::from_cooperative_matrix_scalar(const SPIRType &component, const string &value)
+{
+	if (component.basetype != SPIRType::FloatE4M3 && component.basetype != SPIRType::FloatE5M2)
+		return value;
+	add_spv_func_and_recompile(SPVFuncImplFloat8);
+	return join(component.basetype == SPIRType::FloatE4M3 ? "spvFloatE4M3ToHalf(" : "spvFloatE5M2ToHalf(", value, ")");
+}
+
+// A value from another invocation of the SIMD-group: from lane, or with lane XOR the invocation's own. Bfloat and FP8
+// bits move as ushorts.
+string CompilerMSL::to_cooperative_matrix_shuffle(SPIRType::BaseType basetype, const string &value, const string &lane,
+                                                  bool xor_mask)
+{
+	const char *shuffle = xor_mask ? "simd_shuffle_xor(" : "simd_shuffle(";
+	if (basetype == SPIRType::BFloat16)
+		return join("as_type<bfloat>(", shuffle, "as_type<ushort>(", value, "), ushort(", lane, ")))");
+	if (basetype == SPIRType::FloatE4M3 || basetype == SPIRType::FloatE5M2)
+		return join("uchar(", shuffle, "ushort(", value, "), ushort(", lane, ")))");
+	return join(shuffle, value, ", ushort(", lane, "))");
+}
+
+// Converts a component a matrix holds to the component another holds.
+string CompilerMSL::to_cooperative_matrix_conversion(const SPIRType &out_component, const SPIRType &in_component,
+                                                     const string &value, bool saturate)
+{
+	bool in_f8 = in_component.basetype == SPIRType::FloatE4M3 || in_component.basetype == SPIRType::FloatE5M2;
+	if (out_component.basetype == SPIRType::FloatE4M3 || out_component.basetype == SPIRType::FloatE5M2)
+	{
+		// Unchanged if it is already of that FP8 type.
+		if (out_component.basetype == in_component.basetype && !saturate)
+			return value;
+		return to_float8_quantize(out_component, value, saturate);
+	}
+	if (out_component.basetype == in_component.basetype)
+		return value;
+	// From an FP8 matrix's halfs through float for bfloat, which has no conversion from half.
+	if (out_component.basetype == SPIRType::BFloat16 && in_f8)
+		return join("bfloat(float(", value, "))");
+	return join(type_to_glsl(out_component), "(", value, ")");
+}
+
+// A call of the function a reduction or per-element operation names, with the globals it uses.
+string CompilerMSL::to_cooperative_matrix_function_call(uint32_t func, SmallVector<string> args)
+{
+	auto &callee = get<SPIRFunction>(func);
+	append_global_func_args(callee, uint32_t(args.size()), args);
+	return join(to_name(func), "(", merge(args), ")");
+}
+
+// SPV_EXT_cooperative_matrix_maintenance1 reductions. The invocations holding a row's components differ in lane bits
+// 0 and 3, and those holding a column's components in bits 1, 2 and 4 (spvCooperativeMatrixCoordinate), so a
+// reduction combines with the components of the invocations whose lanes differ in those bits. Each invocation then
+// combines the same values in the same pairs, so all of them reach the same result.
+void CompilerMSL::emit_cooperative_matrix_reduce(uint32_t result_type, uint32_t result_id, uint32_t matrix,
+                                                 uint32_t mask, uint32_t func)
+{
+	if (mask & CooperativeMatrixReduce2x2Mask)
+		SPIRV_CROSS_THROW("2x2 cooperative matrix reductions make 4x4 matrices, which MSL does not have.");
+	bool rows = (mask & CooperativeMatrixReduceRowMask) != 0;
+	bool columns = (mask & CooperativeMatrixReduceColumnMask) != 0;
+	if (!rows && !columns)
+		SPIRV_CROSS_THROW("Cooperative matrix reduction must reduce rows, columns or both.");
+
+	auto &component = get<SPIRType>(get<SPIRType>(result_type).parent_type);
+	auto scalar_type = type_to_glsl(component);
+	auto combine_with_lanes = [&](const string &value, std::initializer_list<uint32_t> lane_masks) {
+		for (uint32_t lane_mask : lane_masks)
+			statement(value, " = ",
+			          to_cooperative_matrix_function_call(
+			              func, { value, to_cooperative_matrix_shuffle(component.basetype, value, convert_to_string(lane_mask), true) }),
+			          ";");
+	};
+
+	emit_uninitialized_temporary_expression(result_type, result_id);
+	begin_scope();
+	if (rows)
+	{
+		// Both of an invocation's components are in one row.
+		statement(scalar_type, " spvValue = ",
+		          to_cooperative_matrix_function_call(func, { to_cooperative_matrix_scalar(matrix, "0u"),
+		                                                      to_cooperative_matrix_scalar(matrix, "1u") }),
+		          ";");
+		combine_with_lanes("spvValue", { 1u, 8u });
+		if (columns)
+			combine_with_lanes("spvValue", { 2u, 4u, 16u });
+		for (uint32_t i = 0; i < k_cooperative_matrix_components_per_thread; i++)
+			statement(to_cooperative_matrix_component(result_id, join(i, "u")), " = ",
+			          from_cooperative_matrix_scalar(component, "spvValue"), ";");
+	}
+	else
+	{
+		// An invocation's components are in two columns.
+		for (uint32_t i = 0; i < k_cooperative_matrix_components_per_thread; i++)
+		{
+			auto value = join("spvValue", i);
+			statement(scalar_type, " ", value, " = ", to_cooperative_matrix_scalar(matrix, join(i, "u")), ";");
+			combine_with_lanes(value, { 2u, 4u, 16u });
+			statement(to_cooperative_matrix_component(result_id, join(i, "u")), " = ",
+			          from_cooperative_matrix_scalar(component, value), ";");
+		}
+	}
+	end_scope();
+	inherit_expression_dependencies(result_id, matrix);
+}
+
+// Calls a function on each component with its row and column, and the same component of any matrix operands.
+void CompilerMSL::emit_cooperative_matrix_per_element_op(uint32_t result_type, uint32_t result_id, const uint32_t *ops,
+                                                         uint32_t length)
+{
+	uint32_t matrix = ops[2];
+	uint32_t func = ops[3];
+	auto &callee = get<SPIRFunction>(func);
+	if (callee.arguments.size() < length - 1)
+		SPIRV_CROSS_THROW("Cooperative matrix per-element operation has more operands than its function has parameters.");
+
+	auto &component = get<SPIRType>(get<SPIRType>(result_type).parent_type);
+	add_spv_func_and_recompile(SPVFuncImplCooperativeMatrixCoordinate);
+	emit_uninitialized_temporary_expression(result_type, result_id);
+	begin_scope();
+	for (uint32_t i = 0; i < k_cooperative_matrix_components_per_thread; i++)
+	{
+		auto index = join(i, "u");
+		auto coord = join("spvCoord", i);
+		statement("uint2 ", coord, " = spvCooperativeMatrixCoordinate(", to_expression(builtin_subgroup_invocation_id_id),
+		          ", ", index, ");");
+		SmallVector<string> args;
+		args.push_back(join(type_to_glsl(get<SPIRType>(callee.arguments[0].type)), "(", coord, ".x)"));
+		args.push_back(join(type_to_glsl(get<SPIRType>(callee.arguments[1].type)), "(", coord, ".y)"));
+		args.push_back(to_cooperative_matrix_scalar(matrix, index));
+		for (uint32_t op = 4; op < length; op++)
+		{
+			if (expression_type(ops[op]).op == OpTypeCooperativeMatrixKHR)
+				args.push_back(to_cooperative_matrix_scalar(ops[op], index));
+			else
+				args.push_back(to_func_call_arg(callee.arguments[op - 1], ops[op]));
+		}
+		statement(to_cooperative_matrix_component(result_id, index), " = ",
+		          from_cooperative_matrix_scalar(component, to_cooperative_matrix_function_call(func, std::move(args))), ";");
+	}
+	end_scope();
+	inherit_expression_dependencies(result_id, matrix);
+	for (uint32_t op = 4; op < length; op++)
+		inherit_expression_dependencies(result_id, ops[op]);
+}
+
+// A conversion decorated CooperativeMatrixTransposeEXT. Component (r, c) of the result is component (c, r) of the
+// matrix, which the invocation holding row c and columns (r & ~1, r | 1) holds at index r & 1; that index depends on
+// the receiving invocation, so both of the sender's components move.
+void CompilerMSL::emit_cooperative_matrix_transpose(uint32_t result_type, uint32_t result_id, uint32_t matrix,
+                                                    bool saturate)
+{
+	auto &out_component = get<SPIRType>(get<SPIRType>(result_type).parent_type);
+	auto &in_component = get<SPIRType>(expression_type(matrix).parent_type);
+	bool in_f8 = in_component.basetype == SPIRType::FloatE4M3 || in_component.basetype == SPIRType::FloatE5M2;
+	// The components the matrix holds: an FP8 matrix holds halfs.
+	SPIRType::BaseType held = in_f8 ? SPIRType::Half : in_component.basetype;
+	auto held_type = in_f8 ? string("half") : type_to_glsl(in_component);
+
+	add_spv_func_and_recompile(SPVFuncImplCooperativeMatrixCoordinate);
+	emit_uninitialized_temporary_expression(result_type, result_id);
+	begin_scope();
+	statement("uint2 spvCoord = spvCooperativeMatrixCoordinate(", to_expression(builtin_subgroup_invocation_id_id),
+	          ", 0u);");
+	for (uint32_t i = 0; i < k_cooperative_matrix_components_per_thread; i++)
+	{
+		auto source = join("spvSource", i);
+		auto row = i ? join("(spvCoord.y + ", i, "u)") : string("spvCoord.y");
+		statement("uint ", source, " = (", row, " >> 2u) * 16u + (", row, " & 3u) * 2u + (spvCoord.x >> 2u) * 8u + ((spvCoord.x >> 1u) & 1u);");
+		for (uint32_t j = 0; j < k_cooperative_matrix_components_per_thread; j++)
+			statement(held_type, " spvComponent", i, "_", j, " = ",
+			          to_cooperative_matrix_shuffle(held, to_cooperative_matrix_component(matrix, join(j, "u")), source, false),
+			          ";");
+		statement(to_cooperative_matrix_component(result_id, join(i, "u")), " = ",
+		          to_cooperative_matrix_conversion(out_component, in_component,
+		                                           join("((spvCoord.x & 1u) != 0u ? spvComponent", i, "_1 : spvComponent", i, "_0)"),
+		                                           saturate),
+		          ";");
+	}
+	end_scope();
+	inherit_expression_dependencies(result_id, matrix);
 }
 
 // Override for MSL-specific syntax instructions
@@ -11829,6 +12090,20 @@ void CompilerMSL::emit_instruction(const Instruction &instruction)
 		inherit_expression_dependencies(id, A);
 		inherit_expression_dependencies(id, B);
 		inherit_expression_dependencies(id, C);
+		break;
+	}
+
+	case OpCooperativeMatrixGetCoordinateEXT:
+	{
+		// Not tangled, so possibly with some invocations inactive: from the lane, not a SIMD-group operation.
+		add_spv_func_and_recompile(SPVFuncImplCooperativeMatrixCoordinate);
+		auto &result = get<SPIRType>(ops[0]);
+		auto coord = join("spvCooperativeMatrixCoordinate(", to_expression(builtin_subgroup_invocation_id_id), ", uint(",
+		                  to_unpacked_expression(ops[3]), "))");
+		if (result.basetype != SPIRType::UInt)
+			coord = join(type_to_glsl(result), "(", coord, ")");
+		emit_op(ops[0], ops[1], coord, should_forward(ops[3]));
+		inherit_expression_dependencies(ops[1], ops[3]);
 		break;
 	}
 
@@ -20361,7 +20636,23 @@ bool CompilerMSL::OpCodePreprocessor::handle(Op opcode, const uint32_t *args, ui
 	case OpCooperativeMatrixLoadKHR:
 	case OpCooperativeMatrixMulAddKHR:
 	case OpCooperativeMatrixLengthKHR:
+	case OpCooperativeMatrixReduceEXT:
 		uses_cooperative_matrix = true;
+		break;
+
+	// These find components' rows and columns from the lane.
+	case OpCooperativeMatrixPerElementOpEXT:
+	case OpCooperativeMatrixGetCoordinateEXT:
+		uses_cooperative_matrix = true;
+		needs_subgroup_invocation_id = true;
+		break;
+
+	case OpCooperativeMatrixConvertUseEXT:
+		uses_cooperative_matrix = true;
+		// fallthrough
+	case OpFConvert:
+		if (length >= 2 && self.has_decoration(args[1], DecorationCooperativeMatrixTransposeEXT))
+			needs_subgroup_invocation_id = true;
 		break;
 
 	case OpCooperativeMatrixStoreKHR:
