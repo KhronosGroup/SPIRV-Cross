@@ -840,6 +840,8 @@ protected:
 		SPVFuncImplFAdd,
 		SPVFuncImplFSub,
 		SPVFuncImplQuantizeToF16,
+		SPVFuncImplFloat8,
+		SPVFuncImplCooperativeMatrixCoordinate,
 		SPVFuncImplCubemapTo2DArrayFace,
 		SPVFuncImplStorageMatrix, // Allow threadgroup construction of matrices
 		SPVFuncImplInverse4x4,
@@ -1208,6 +1210,26 @@ protected:
 	std::string constant_expression(const SPIRConstant &c, bool inside_block_like_struct_scope = false,
 	                                bool inside_struct_scope = false) override;
 	bool maybe_emit_cooperative_matrix_op(const Instruction &instruction);
+	std::string to_float8_conversion(const SPIRType &out_type, uint32_t arg, bool saturate);
+	std::string to_float8_quantize(const SPIRType &type, const std::string &value, bool saturate);
+	std::string to_cooperative_matrix_scalar(uint32_t matrix, const std::string &index);
+	std::string from_cooperative_matrix_scalar(const SPIRType &component, const std::string &value);
+	std::string to_cooperative_matrix_shuffle(SPIRType::BaseType basetype, const std::string &value,
+	                                          const std::string &lane, bool xor_mask);
+	std::string to_cooperative_matrix_conversion(const SPIRType &out_component, const SPIRType &in_component,
+	                                             const std::string &value, bool saturate);
+	std::string to_cooperative_matrix_function_call(uint32_t func, SmallVector<std::string> args);
+	void emit_cooperative_matrix_reduce(uint32_t result_type, uint32_t result_id, uint32_t matrix, uint32_t mask,
+	                                    uint32_t func);
+	void emit_cooperative_matrix_per_element_op(uint32_t result_type, uint32_t result_id, const uint32_t *ops,
+	                                            uint32_t length);
+	void emit_cooperative_matrix_transpose(uint32_t result_type, uint32_t result_id, uint32_t matrix, bool saturate);
+	void emit_float8_cooperative_matrix_access(bool load, uint32_t matrix, uint32_t ptr, uint32_t stride,
+	                                           const std::string &transpose, const SPIRType &component_type);
+	std::string constant_expression_vector(const SPIRConstant &c, uint32_t vector) override;
+	bool access_chain_is_float8_cooperative_matrix_element(const uint32_t *ops, uint32_t length, bool ptr_chain);
+	// Pointers to a component of an FP8 cooperative matrix, which is a half, not the FP8 bits its type says.
+	std::unordered_set<uint32_t> float8_cooperative_matrix_elements;
 	void validate_cooperative_matrix_type(const SPIRType &type);
 	void validate_cooperative_matrix_types();
 	bool emit_cooperative_matrix_static_asserts(const SPIRType &type, std::unordered_set<uint64_t> &asserted_operands);

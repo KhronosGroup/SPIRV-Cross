@@ -1,0 +1,132 @@
+; SPIR-V
+; Version: 1.6
+; Generator: Khronos Glslang Reference Front End; 11
+; Bound: 61
+; Schema: 0
+               OpCapability Shader
+               OpCapability Float8EXT
+               OpCapability Float8CooperativeMatrixEXT
+               OpCapability VulkanMemoryModel
+               OpCapability CooperativeMatrixKHR
+               OpExtension "SPV_EXT_float8"
+               OpExtension "SPV_KHR_cooperative_matrix"
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical Vulkan
+               OpEntryPoint GLCompute %4 "main" %17 %32 %44 %56
+               OpExecutionMode %4 LocalSize 32 1 1
+               OpSource GLSL 450
+               OpSourceExtension "GL_EXT_float_e4m3"
+               OpSourceExtension "GL_EXT_float_e5m2"
+               OpSourceExtension "GL_EXT_shader_explicit_arithmetic_types"
+               OpSourceExtension "GL_KHR_cooperative_matrix"
+               OpSourceExtension "GL_KHR_memory_scope_semantics"
+               OpName %4 "main"
+               OpName %13 "ma"
+               OpName %15 "A"
+               OpMemberName %15 0 "a"
+               OpName %17 ""
+               OpName %28 "mb"
+               OpName %30 "B"
+               OpMemberName %30 0 "b"
+               OpName %32 ""
+               OpName %40 "mc"
+               OpName %42 "C"
+               OpMemberName %42 0 "c"
+               OpName %44 ""
+               OpName %54 "D"
+               OpMemberName %54 0 "d"
+               OpName %56 ""
+               OpDecorate %14 ArrayStride 1
+               OpDecorate %15 Block
+               OpMemberDecorate %15 0 NonWritable
+               OpMemberDecorate %15 0 Offset 0
+               OpDecorate %17 NonWritable
+               OpDecorate %17 Binding 0
+               OpDecorate %17 DescriptorSet 0
+               OpDecorate %29 ArrayStride 4
+               OpDecorate %30 Block
+               OpMemberDecorate %30 0 NonWritable
+               OpMemberDecorate %30 0 Offset 0
+               OpDecorate %32 NonWritable
+               OpDecorate %32 Binding 1
+               OpDecorate %32 DescriptorSet 0
+               OpDecorate %41 ArrayStride 4
+               OpDecorate %42 Block
+               OpMemberDecorate %42 0 NonWritable
+               OpMemberDecorate %42 0 Offset 0
+               OpDecorate %44 NonWritable
+               OpDecorate %44 Binding 2
+               OpDecorate %44 DescriptorSet 0
+               OpDecorate %53 ArrayStride 4
+               OpDecorate %54 Block
+               OpMemberDecorate %54 0 NonReadable
+               OpMemberDecorate %54 0 Offset 0
+               OpDecorate %56 NonReadable
+               OpDecorate %56 Binding 3
+               OpDecorate %56 DescriptorSet 0
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeFloat 8 Float8E4M3EXT
+          %7 = OpTypeInt 32 0
+          %8 = OpConstant %7 3
+          %9 = OpConstant %7 8
+         %10 = OpConstant %7 0
+         %11 = OpTypeCooperativeMatrixKHR %6 %8 %9 %9 %10
+         %12 = OpTypePointer Function %11
+         %14 = OpTypeRuntimeArray %6
+         %15 = OpTypeStruct %14
+         %16 = OpTypePointer StorageBuffer %15
+         %17 = OpVariable %16 StorageBuffer
+         %18 = OpTypeInt 32 1
+         %19 = OpConstant %18 0
+         %20 = OpTypePointer StorageBuffer %6
+         %22 = OpConstant %18 1
+         %24 = OpTypeFloat 8 Float8E5M2EXT
+         %25 = OpConstant %7 1
+         %26 = OpTypeCooperativeMatrixKHR %24 %8 %9 %9 %25
+         %27 = OpTypePointer Function %26
+         %29 = OpTypeRuntimeArray %7
+         %30 = OpTypeStruct %29
+         %31 = OpTypePointer StorageBuffer %30
+         %32 = OpVariable %31 StorageBuffer
+         %33 = OpTypePointer StorageBuffer %7
+         %35 = OpConstant %7 2
+         %37 = OpTypeFloat 32
+         %38 = OpTypeCooperativeMatrixKHR %37 %8 %9 %9 %35
+         %39 = OpTypePointer Function %38
+         %41 = OpTypeRuntimeArray %37
+         %42 = OpTypeStruct %41
+         %43 = OpTypePointer StorageBuffer %42
+         %44 = OpVariable %43 StorageBuffer
+         %45 = OpTypePointer StorageBuffer %37
+         %53 = OpTypeRuntimeArray %37
+         %54 = OpTypeStruct %53
+         %55 = OpTypePointer StorageBuffer %54
+         %56 = OpVariable %55 StorageBuffer
+         %58 = OpTypeVector %7 3
+         %59 = OpConstant %7 32
+         %60 = OpConstantComposite %58 %59 %25 %25
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+         %13 = OpVariable %12 Function
+         %28 = OpVariable %27 Function
+         %40 = OpVariable %39 Function
+         %21 = OpAccessChain %20 %17 %19 %10
+         %23 = OpCooperativeMatrixLoadKHR %11 %21 %22 %9 None
+               OpStore %13 %23
+         %34 = OpAccessChain %33 %32 %19 %10
+         %36 = OpCooperativeMatrixLoadKHR %26 %34 %19 %35 None
+               OpStore %28 %36
+         %46 = OpAccessChain %45 %44 %19 %10
+         %47 = OpCooperativeMatrixLoadKHR %38 %46 %19 %9 None
+               OpStore %40 %47
+         %48 = OpLoad %11 %13
+         %49 = OpLoad %26 %28
+         %50 = OpLoad %38 %40
+         %51 = OpCooperativeMatrixMulAddKHR %38 %48 %49 %50
+               OpStore %40 %51
+         %52 = OpLoad %38 %40
+         %57 = OpAccessChain %45 %56 %19 %10
+               OpCooperativeMatrixStoreKHR %57 %52 %22 %9 None
+               OpReturn
+               OpFunctionEnd

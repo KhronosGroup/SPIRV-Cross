@@ -2018,9 +2018,16 @@ bool Compiler::traverse_all_reachable_opcodes(const SPIRBlock &block, OpcodeHand
 				handler.result_types[result_id] = result_type;
 		}
 
-		if (op == OpFunctionCall)
+		// Cooperative matrix reductions and per-element operations call a function too. Handlers see them as calls
+		// without arguments: the arguments are matrix components, not IDs of this scope.
+		uint32_t callee = op == OpFunctionCall ? ops[2] : get_cooperative_matrix_callee(op, ops, i.length);
+		if (callee)
 		{
-			auto &func = get<SPIRFunction>(ops[2]);
+			const uint32_t call[3] = { ops[0], ops[1], callee };
+			const uint32_t *call_ops = op == OpFunctionCall ? ops : call;
+			uint32_t call_length = op == OpFunctionCall ? i.length : 3;
+
+			auto &func = get<SPIRFunction>(callee);
 			if (handler.follow_function_call(func))
 			{
 				if (handler.enable_result_types)
@@ -2028,11 +2035,11 @@ bool Compiler::traverse_all_reachable_opcodes(const SPIRBlock &block, OpcodeHand
 						if (!arg.alias_global_variable)
 							handler.result_types[arg.id] = arg.type;
 
-				if (!handler.begin_function_scope(ops, i.length))
+				if (!handler.begin_function_scope(call_ops, call_length))
 					return false;
-				if (!traverse_all_reachable_opcodes(get<SPIRFunction>(ops[2]), handler))
+				if (!traverse_all_reachable_opcodes(func, handler))
 					return false;
-				if (!handler.end_function_scope(ops, i.length))
+				if (!handler.end_function_scope(call_ops, call_length))
 					return false;
 
 				handler.rearm_current_block(block);
@@ -2044,6 +2051,16 @@ bool Compiler::traverse_all_reachable_opcodes(const SPIRBlock &block, OpcodeHand
 		return false;
 
 	return true;
+}
+
+uint32_t Compiler::get_cooperative_matrix_callee(Op op, const uint32_t *ops, uint32_t length)
+{
+	// Same operands as the NV instructions with the same opcodes.
+	if (op == OpCooperativeMatrixReduceEXT && length >= 5)
+		return ops[4];
+	if (op == OpCooperativeMatrixPerElementOpEXT && length >= 4)
+		return ops[3];
+	return 0;
 }
 
 bool Compiler::traverse_all_reachable_opcodes(const SPIRFunction &func, OpcodeHandler &handler) const
