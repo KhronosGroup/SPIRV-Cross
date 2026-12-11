@@ -6700,6 +6700,126 @@ void CompilerMSL::emit_custom_functions()
 			statement("");
 			break;
 
+		case SPVFuncImplFloat8:
+		{
+			// SPV_EXT_float8: an FP8 value is held as its bits. Every E4M3 and E5M2 value is a half.
+			// Not static, so that the ones a shader doesn't use aren't unused functions.
+			const char *float8_inline = "inline __attribute__((always_inline))";
+			statement("// E4M3 (OCP FP8): no infinities, 0x7f and 0xff are NaN, the largest finite value is 448.");
+			statement(float8_inline);
+			statement("half spvFloatE4M3ToHalf(uchar v)");
+			begin_scope();
+			statement("ushort s = ushort(v & 0x80u) << 8;");
+			statement("ushort em = v & 0x7fu;");
+			statement("if (em == 0x7fu)");
+			statement("    return as_type<half>(ushort(s | 0x7e00u));");
+			statement("if (em >= 0x08u)");
+			statement("    return as_type<half>(ushort(s | ((em << 7) + 0x2000u)));");
+			statement("half m = half(em) * 0.001953125h;");
+			statement("return s ? -m : m;");
+			end_scope();
+			statement("");
+			statement("// E5M2 (OCP FP8) is the upper byte of a half.");
+			statement(float8_inline);
+			statement("half spvFloatE5M2ToHalf(uchar v)");
+			begin_scope();
+			statement("return as_type<half>(ushort(ushort(v) << 8));");
+			end_scope();
+			statement("");
+			statement("template<uint N>");
+			statement("vec<half, N> spvFloatE4M3ToHalf(vec<uchar, N> v)");
+			begin_scope();
+			statement("vec<half, N> r;");
+			statement("for (uint i = 0; i < N; i++)");
+			statement("    r[i] = spvFloatE4M3ToHalf(v[i]);");
+			statement("return r;");
+			end_scope();
+			statement("");
+			statement("template<uint N>");
+			statement("vec<half, N> spvFloatE5M2ToHalf(vec<uchar, N> v)");
+			begin_scope();
+			statement("vec<half, N> r;");
+			statement("for (uint i = 0; i < N; i++)");
+			statement("    r[i] = spvFloatE5M2ToHalf(v[i]);");
+			statement("return r;");
+			end_scope();
+			statement("");
+			statement("// Rounds to nearest even. NaN is NaN. Values out of range, and infinities, are the largest finite value");
+			statement("// if saturate is set, and otherwise overflow_code: NaN for E4M3, infinity for E5M2.");
+			statement(float8_inline);
+			statement("uchar spvFloatToFloat8(float x, uint mantissa_bits, uint bias, uint max_code, uint overflow_code, "
+			          "bool saturate)");
+			begin_scope();
+			statement("uint u = as_type<uint>(x);");
+			statement("uint s = (u >> 24) & 0x80u;");
+			statement("uint a = u & 0x7fffffffu;");
+			statement("if (a > 0x7f800000u)");
+			statement("    return uchar(s | 0x7fu);");
+			statement("uint code;");
+			statement("if (a == 0x7f800000u)");
+			statement("    code = max_code + 1u;");
+			statement("else if (a < ((128u - bias) << 23))");
+			begin_scope();
+			statement("// Below the smallest normal FP8 value: count its units (a count of 2^mantissa_bits is that value).");
+			statement("code = uint(rint(as_type<float>(a) * float(1u << (bias - 1u + mantissa_bits))));");
+			end_scope();
+			statement("else");
+			begin_scope();
+			statement("uint shift = 23u - mantissa_bits;");
+			statement("code = (a + (1u << (shift - 1u)) - 1u + ((a >> shift) & 1u)) >> shift;");
+			statement("code -= (127u - bias) << mantissa_bits;");
+			end_scope();
+			statement("if (code > max_code)");
+			statement("    code = saturate ? max_code : overflow_code;");
+			statement("return uchar(s | code);");
+			end_scope();
+			statement("");
+			statement(float8_inline);
+			statement("uchar spvFloatToFloatE4M3(float x, bool saturate = false)");
+			begin_scope();
+			statement("return spvFloatToFloat8(x, 3u, 7u, 0x7eu, 0x7fu, saturate);");
+			end_scope();
+			statement("");
+			statement(float8_inline);
+			statement("uchar spvFloatToFloatE5M2(float x, bool saturate = false)");
+			begin_scope();
+			statement("return spvFloatToFloat8(x, 2u, 15u, 0x7bu, 0x7cu, saturate);");
+			end_scope();
+			statement("");
+			statement("template<uint N>");
+			statement("vec<uchar, N> spvFloatToFloatE4M3(vec<float, N> x, bool saturate = false)");
+			begin_scope();
+			statement("vec<uchar, N> r;");
+			statement("for (uint i = 0; i < N; i++)");
+			statement("    r[i] = spvFloatToFloatE4M3(x[i], saturate);");
+			statement("return r;");
+			end_scope();
+			statement("");
+			statement("template<uint N>");
+			statement("vec<uchar, N> spvFloatToFloatE5M2(vec<float, N> x, bool saturate = false)");
+			begin_scope();
+			statement("vec<uchar, N> r;");
+			statement("for (uint i = 0; i < N; i++)");
+			statement("    r[i] = spvFloatToFloatE5M2(x[i], saturate);");
+			statement("return r;");
+			end_scope();
+			statement("");
+			statement("// The halfs an FP8 cooperative matrix holds.");
+			statement(float8_inline);
+			statement("half spvQuantizeFloatE4M3(float x, bool saturate = false)");
+			begin_scope();
+			statement("return spvFloatE4M3ToHalf(spvFloatToFloatE4M3(x, saturate));");
+			end_scope();
+			statement("");
+			statement(float8_inline);
+			statement("half spvQuantizeFloatE5M2(float x, bool saturate = false)");
+			begin_scope();
+			statement("return spvFloatE5M2ToHalf(spvFloatToFloatE5M2(x, saturate));");
+			end_scope();
+			statement("");
+			break;
+		}
+
 		// Emulate texturecube_array with texture2d_array for iOS where this type is not available
 		case SPVFuncImplCubemapTo2DArrayFace:
 			statement(k_force_inline);
@@ -9774,8 +9894,9 @@ void CompilerMSL::validate_cooperative_matrix_type(const SPIRType &type)
 {
 	// Only the component types which have a simdgroup_*8x8 equivalent.
 	auto &comp = get<SPIRType>(type.parent_type);
-	if (comp.basetype != SPIRType::Float && comp.basetype != SPIRType::Half && comp.basetype != SPIRType::BFloat16)
-		SPIRV_CROSS_THROW("MSL cooperative matrices only support float16, float32, and bfloat16 component types.");
+	if (comp.basetype != SPIRType::Float && comp.basetype != SPIRType::Half && comp.basetype != SPIRType::BFloat16 &&
+	    comp.basetype != SPIRType::FloatE4M3 && comp.basetype != SPIRType::FloatE5M2)
+		SPIRV_CROSS_THROW("MSL cooperative matrices only support float16, float32, bfloat16 and float8 component types.");
 
 	// Only Subgroup scoped 8x8 matrices can be expressed. Spec constants must be known when the MSL is
 	// compiled, so like array lengths they become macros, which the API user must set to those values.
@@ -9824,10 +9945,152 @@ static const uint32_t k_cooperative_matrix_components_per_thread = (8 * 8) / 32;
 // Non-matrix operands, e.g. the scalar in OpMatrixTimesScalar, are broadcast to every component.
 string CompilerMSL::to_cooperative_matrix_component(uint32_t id, const string &index)
 {
-	if (expression_type(id).op != OpTypeCooperativeMatrixKHR)
+	auto &type = expression_type(id);
+	if (type.op != OpTypeCooperativeMatrixKHR)
+	{
+		// A scalar FP8 operand is its bits; an FP8 matrix holds halfs.
+		if (type.basetype == SPIRType::FloatE4M3 || type.basetype == SPIRType::FloatE5M2)
+		{
+			SPIRType half_type = type;
+			half_type.basetype = SPIRType::Half;
+			half_type.width = 16;
+			return to_float8_conversion(half_type, id, false);
+		}
 		return to_enclosed_unpacked_expression(id);
+	}
 
 	return join(to_enclosed_unpacked_expression(id), ".thread_elements()[", index, "]");
+}
+
+// Converts to or from an FP8 type (held as uchar bits), or returns an empty string if neither type is FP8.
+// FP8 values convert to half exactly; values convert to FP8 from float, rounding to nearest even.
+string CompilerMSL::to_float8_conversion(const SPIRType &out_type, uint32_t arg, bool saturate)
+{
+	auto &in_type = expression_type(arg);
+	bool in_f8 = in_type.basetype == SPIRType::FloatE4M3 || in_type.basetype == SPIRType::FloatE5M2;
+	bool out_f8 = out_type.basetype == SPIRType::FloatE4M3 || out_type.basetype == SPIRType::FloatE5M2;
+	if (!in_f8 && !out_f8)
+		return "";
+
+	add_spv_func_and_recompile(SPVFuncImplFloat8);
+	string value = to_unpacked_expression(arg);
+	if (in_f8)
+	{
+		value = join(in_type.basetype == SPIRType::FloatE4M3 ? "spvFloatE4M3ToHalf(" : "spvFloatE5M2ToHalf(", value, ")");
+		if (!out_f8)
+		{
+			// Through float for bfloat, which has no conversion from half.
+			if (out_type.basetype == SPIRType::BFloat16)
+			{
+				SPIRType float_type = out_type;
+				float_type.basetype = SPIRType::Float;
+				float_type.width = 32;
+				value = join(type_to_glsl(float_type), "(", value, ")");
+			}
+			return out_type.basetype == SPIRType::Half ? value : join(type_to_glsl(out_type), "(", value, ")");
+		}
+	}
+
+	SPIRType float_type = out_type;
+	float_type.basetype = SPIRType::Float;
+	float_type.width = 32;
+	return join(out_type.basetype == SPIRType::FloatE4M3 ? "spvFloatToFloatE4M3(" : "spvFloatToFloatE5M2(",
+	            type_to_glsl(float_type), "(", value, ")", saturate ? ", true" : "", ")");
+}
+
+// Rounds a float expression to the values of an FP8 matrix's component type, as the halfs the matrix holds.
+string CompilerMSL::to_float8_quantize(const SPIRType &type, const string &value, bool saturate)
+{
+	add_spv_func_and_recompile(SPVFuncImplFloat8);
+	return join(type.basetype == SPIRType::FloatE4M3 ? "spvQuantizeFloatE4M3(" : "spvQuantizeFloatE5M2(", "float(",
+	            value, ")", saturate ? ", true" : "", ")");
+}
+
+// Loads or stores an FP8 matrix one invocation's two components at a time, since simdgroup_load() and
+// simdgroup_store() only move the matrix's own component type. The pointer's element type may be any type
+// (its Stride counts them), and the FP8 values are its bytes.
+void CompilerMSL::emit_float8_cooperative_matrix_access(bool load, uint32_t matrix, uint32_t ptr, uint32_t stride,
+                                                         const string &transpose, const SPIRType &component_type)
+{
+	add_spv_func_and_recompile(SPVFuncImplFloat8);
+	auto &ptr_type = expression_type(ptr);
+	auto &pointee_type = get<SPIRType>(ptr_type.parent_type);
+	uint32_t element_bytes = (pointee_type.width * pointee_type.vecsize) / 8;
+	if (element_bytes == 0)
+		SPIRV_CROSS_THROW("Cannot determine element size for cooperative matrix load/store.");
+
+	auto bytes = join("reinterpret_cast<", get_type_address_space(ptr_type, ptr), " uchar*>(", to_ptr_expression(ptr), ")");
+	auto stride_expr = to_enclosed_unpacked_expression(stride);
+	if (element_bytes != 1)
+		stride_expr = join("(", stride_expr, " * ", element_bytes, "u)");
+	auto row_major = join("spvRow * ", stride_expr, " + spvCol + spvI");
+	auto column_major = join("(spvCol + spvI) * ", stride_expr, " + spvRow");
+	auto index = transpose.empty() ? row_major :
+	             transpose == "true" ? column_major :
+	                                   join(transpose, " ? ", column_major, " : ", row_major);
+	bool e4m3 = component_type.basetype == SPIRType::FloatE4M3;
+
+	begin_scope();
+	// Cooperative matrix operations run in uniform control flow, so every invocation of the SIMD-group is active.
+	statement("uint spvLane = simd_prefix_exclusive_sum(1u);");
+	// The components each invocation holds of a simdgroup_matrix<T, 8, 8> (thread_elements()[0] and [1]).
+	statement("uint spvRow = (spvLane >> 4u) * 4u + ((spvLane >> 1u) & 3u);");
+	statement("uint spvCol = ((spvLane >> 3u) & 1u) * 4u + (spvLane & 1u) * 2u;");
+	statement("for (uint spvI = 0u; spvI < 2u; spvI++)");
+	begin_scope();
+	if (load)
+		statement(to_expression(matrix), ".thread_elements()[spvI] = ", e4m3 ? "spvFloatE4M3ToHalf(" : "spvFloatE5M2ToHalf(",
+		          bytes, "[", index, "]);");
+	else
+		statement(bytes, "[", index, "] = ", e4m3 ? "spvFloatToFloatE4M3(" : "spvFloatToFloatE5M2(", "float(",
+		          to_enclosed_unpacked_expression(matrix), ".thread_elements()[spvI]));");
+	end_scope();
+	end_scope();
+}
+
+// Returns whether an access chain points to a component of an FP8 cooperative matrix.
+bool CompilerMSL::access_chain_is_float8_cooperative_matrix_element(const uint32_t *ops, uint32_t length, bool ptr_chain)
+{
+	auto &result = get_pointee_type(ops[0]);
+	if (result.op == OpTypeCooperativeMatrixKHR ||
+	    (result.basetype != SPIRType::FloatE4M3 && result.basetype != SPIRType::FloatE5M2))
+		return false;
+
+	const SPIRType *type = &get_pointee_type(expression_type(ops[2]));
+	for (uint32_t i = ptr_chain ? 4 : 3; i < length; i++)
+	{
+		if (type->op == OpTypeCooperativeMatrixKHR)
+			return true;
+		if (is_array(*type))
+			type = &get<SPIRType>(type->parent_type);
+		else if (type->basetype == SPIRType::Struct)
+			type = &get<SPIRType>(type->member_types[get<SPIRConstant>(ops[i]).scalar()]);
+		else
+			return false;
+	}
+	return false;
+}
+
+// An FP8 constant is its bits.
+string CompilerMSL::constant_expression_vector(const SPIRConstant &c, uint32_t vector)
+{
+	auto &type = get<SPIRType>(c.constant_type);
+	if (type.basetype != SPIRType::FloatE4M3 && type.basetype != SPIRType::FloatE5M2)
+		return CompilerGLSL::constant_expression_vector(c, vector);
+
+	string res = c.vector_size() > 1 ? join(type_to_glsl(type), "(") : "";
+	for (uint32_t i = 0; i < c.vector_size(); i++)
+	{
+		if (c.vector_size() > 1 && c.specialization_constant_id(vector, i) != 0)
+			res += to_expression(c.specialization_constant_id(vector, i));
+		else
+			res += join("uchar(", uint32_t(c.scalar_u8(vector, i)), ")");
+		if (i + 1 < c.vector_size())
+			res += ", ";
+	}
+	if (c.vector_size() > 1)
+		res += ")";
+	return res;
 }
 
 // op is prefixed to every component, so an empty op copies or broadcasts op0 instead.
@@ -9871,8 +10134,9 @@ void CompilerMSL::emit_cooperative_matrix_unary_func_op(uint32_t result_type, ui
 	for (uint32_t i = 0; i < k_cooperative_matrix_components_per_thread; i++)
 	{
 		auto index = join(i, "u");
+		// An op that opens a parenthesis of its own, such as "bfloat(float", is closed too.
 		statement(to_cooperative_matrix_component(result_id, index), " = ", op, "(",
-		          to_cooperative_matrix_component(op0, index), ");");
+		          to_cooperative_matrix_component(op0, index), string(op).find('(') != string::npos ? "));" : ");");
 	}
 
 	inherit_expression_dependencies(result_id, op0);
@@ -9927,8 +10191,21 @@ string CompilerMSL::constant_expression(const SPIRConstant &c, bool inside_block
 	if (c.specialization)
 		SPIRV_CROSS_THROW("MSL does not support spec constant cooperative matrices.");
 
+	auto &component = get<SPIRType>(type.parent_type);
 	auto value = c.constant_is_null() ? string("0") : constant_expression_vector(c, 0);
-	return join("make_filled_simdgroup_matrix<", type_to_glsl(get<SPIRType>(type.parent_type)), ", 8, 8>(", value, ")");
+	if (component.basetype == SPIRType::FloatE4M3 || component.basetype == SPIRType::FloatE5M2)
+	{
+		// The halfs an FP8 matrix holds.
+		float f = component.basetype == SPIRType::FloatE4M3 ? c.scalar_floate4m3(0, 0) : c.scalar_bf8(0, 0);
+		if (std::isnan(f))
+			value = "NAN";
+		else if (std::isinf(f))
+			value = f < 0 ? "-INFINITY" : "INFINITY";
+		else
+			value = format_float(f);
+		return join("make_filled_simdgroup_matrix<half, 8, 8>(half(", value, "))");
+	}
+	return join("make_filled_simdgroup_matrix<", type_to_glsl(component), ", 8, 8>(", value, ")");
 }
 
 // Returns false if instruction is not a cooperative matrix op, so the caller can fall back.
@@ -9960,7 +10237,17 @@ bool CompilerMSL::maybe_emit_cooperative_matrix_op(const Instruction &instructio
 			bool index_is_id = opcode == OpVectorExtractDynamic;
 			auto index = index_is_id ? to_expression(ops[3]) : join(ops[3], "u");
 
-			emit_op(result_type, result_id, to_cooperative_matrix_component(ops[2], index), should_forward(ops[2]));
+			auto component = to_cooperative_matrix_component(ops[2], index);
+			auto &result = get<SPIRType>(result_type);
+			if (result.basetype == SPIRType::FloatE4M3 || result.basetype == SPIRType::FloatE5M2)
+			{
+				// The FP8 bits of a half the matrix holds.
+				add_spv_func_and_recompile(SPVFuncImplFloat8);
+				component = join(result.basetype == SPIRType::FloatE4M3 ? "spvFloatToFloatE4M3(" :
+				                                                          "spvFloatToFloatE5M2(",
+				                 "float(", component, "))");
+			}
+			emit_op(result_type, result_id, component, should_forward(ops[2]));
 
 			inherit_expression_dependencies(result_id, ops[2]);
 			if (index_is_id)
@@ -10003,8 +10290,27 @@ bool CompilerMSL::maybe_emit_cooperative_matrix_op(const Instruction &instructio
 
 	case OpFConvert:
 	{
-		auto component_type = type_to_glsl(get<SPIRType>(type->parent_type));
-		emit_cooperative_matrix_unary_func_op(result_type, result_id, ops[2], component_type.c_str());
+		auto &component = get<SPIRType>(type->parent_type);
+		auto &in_component = get<SPIRType>(expression_type(ops[2]).parent_type);
+		if (component.basetype == SPIRType::FloatE4M3 || component.basetype == SPIRType::FloatE5M2)
+		{
+			// Round each component to the FP8 type.
+			bool saturate = has_decoration(result_id, DecorationSaturatedToLargestFloat8NormalConversionEXT);
+			emit_uninitialized_temporary_expression(result_type, result_id);
+			for (uint32_t i = 0; i < k_cooperative_matrix_components_per_thread; i++)
+			{
+				auto index = join(i, "u");
+				statement(to_cooperative_matrix_component(result_id, index), " = ",
+				          to_float8_quantize(component, to_cooperative_matrix_component(ops[2], index), saturate), ";");
+			}
+			inherit_expression_dependencies(result_id, ops[2]);
+			break;
+		}
+		// From an FP8 matrix's halfs through float for bfloat, which has no conversion from half.
+		bool through_float = component.basetype == SPIRType::BFloat16 &&
+		                     (in_component.basetype == SPIRType::FloatE4M3 || in_component.basetype == SPIRType::FloatE5M2);
+		emit_cooperative_matrix_unary_func_op(result_type, result_id, ops[2],
+		                                      through_float ? "bfloat(float" : type_to_glsl(component).c_str());
 		break;
 	}
 
@@ -10032,7 +10338,8 @@ bool CompilerMSL::maybe_emit_cooperative_matrix_op(const Instruction &instructio
 
 		// Copy the matrix, then overwrite the one component being inserted.
 		emit_cooperative_matrix_unary_op(result_type, result_id, matrix, "");
-		statement(to_cooperative_matrix_component(result_id, index), " = ", to_unpacked_expression(object), ";");
+		statement(to_cooperative_matrix_component(result_id, index), " = ", to_cooperative_matrix_component(object, ""),
+		          ";");
 
 		inherit_expression_dependencies(result_id, object);
 		if (index_is_id)
@@ -10081,7 +10388,18 @@ void CompilerMSL::emit_instruction(const Instruction &instruction)
 	{
 		uint32_t id = ops[1];
 		uint32_t ptr = ops[2];
-		if (is_tessellation_shader())
+		if (float8_cooperative_matrix_elements.count(ptr))
+		{
+			// The FP8 bits of the half.
+			auto &load_type = get<SPIRType>(ops[0]);
+			add_spv_func_and_recompile(SPVFuncImplFloat8);
+			emit_op(ops[0], id,
+			        join(load_type.basetype == SPIRType::FloatE4M3 ? "spvFloatToFloatE4M3(" : "spvFloatToFloatE5M2(",
+			             "float(", to_expression(ptr), "))"),
+			        false);
+			register_read(id, ptr, false);
+		}
+		else if (is_tessellation_shader())
 		{
 			if (!emit_tessellation_io_load(ops[0], id, ptr))
 				CompilerGLSL::emit_instruction(instruction);
@@ -10740,6 +11058,8 @@ void CompilerMSL::emit_instruction(const Instruction &instruction)
 		else
 			CompilerGLSL::emit_instruction(instruction);
 		fix_up_interpolant_access_chain(ops, instruction.length);
+		if (access_chain_is_float8_cooperative_matrix_element(ops, instruction.length, opcode == OpPtrAccessChain))
+			float8_cooperative_matrix_elements.insert(ops[1]);
 		break;
 
 	case OpStore:
@@ -10764,7 +11084,13 @@ void CompilerMSL::emit_instruction(const Instruction &instruction)
 			statement("if (!", builtin_to_glsl(BuiltInHelperInvocation, StorageClassInput), ")");
 			begin_scope();
 		}
-		if (!maybe_emit_array_assignment(ops[0], ops[1]))
+		if (float8_cooperative_matrix_elements.count(ops[0]))
+		{
+			// The FP8 value's half.
+			statement(to_expression(ops[0]), " = ", to_cooperative_matrix_component(ops[1], ""), ";");
+			register_write(ops[0]);
+		}
+		else if (!maybe_emit_array_assignment(ops[0], ops[1]))
 			CompilerGLSL::emit_instruction(instruction);
 		if (needs_frag_discard_checks() &&
 		    (type.storage == StorageClassStorageBuffer || type.storage == StorageClassUniform))
@@ -11339,6 +11665,14 @@ void CompilerMSL::emit_instruction(const Instruction &instruction)
 
 		emit_uninitialized_temporary_expression(result_type, id);
 
+		auto &fp8_component = get<SPIRType>(get<SPIRType>(result_type).parent_type);
+		if (fp8_component.basetype == SPIRType::FloatE4M3 || fp8_component.basetype == SPIRType::FloatE5M2)
+		{
+			emit_float8_cooperative_matrix_access(true, id, ptr, stride, transpose, fp8_component);
+			register_read(id, ptr, false);
+			break;
+		}
+
 		auto ptr_expr = to_ptr_expression(ptr);
 		string stride_expr = to_expression(stride);
 
@@ -11400,6 +11734,14 @@ void CompilerMSL::emit_instruction(const Instruction &instruction)
 
 		uint32_t stride = ops[3];
 
+		auto &fp8_component = get<SPIRType>(expression_type(obj).parent_type);
+		if (fp8_component.basetype == SPIRType::FloatE4M3 || fp8_component.basetype == SPIRType::FloatE5M2)
+		{
+			emit_float8_cooperative_matrix_access(false, obj, ptr, stride, transpose, fp8_component);
+			register_write(ptr);
+			break;
+		}
+
 		auto ptr_expr = to_ptr_expression(ptr);
 		string stride_expr = to_expression(stride);
 
@@ -11458,6 +11800,27 @@ void CompilerMSL::emit_instruction(const Instruction &instruction)
 		// Matrix operand flags only affect integer components, which are not supported here.
 
 		emit_uninitialized_temporary_expression(result_type, id);
+		auto &result_component = get<SPIRType>(get<SPIRType>(result_type).parent_type);
+		if (result_component.basetype == SPIRType::FloatE4M3 || result_component.basetype == SPIRType::FloatE5M2)
+		{
+			// An FP8 accumulator: multiply and add in float, then round to FP8 (A and B are halfs, or floats).
+			begin_scope();
+			statement("simdgroup_float8x8 spvAccumulator;");
+			for (uint32_t i = 0; i < k_cooperative_matrix_components_per_thread; i++)
+				statement("spvAccumulator.thread_elements()[", i, "] = float(",
+				          to_cooperative_matrix_component(C, join(i, "u")), ");");
+			statement("simdgroup_multiply_accumulate(spvAccumulator, ", to_unpacked_expression(A), ", ",
+			          to_unpacked_expression(B), ", spvAccumulator);");
+			for (uint32_t i = 0; i < k_cooperative_matrix_components_per_thread; i++)
+				statement(to_cooperative_matrix_component(id, join(i, "u")), " = ",
+				          to_float8_quantize(result_component, join("spvAccumulator.thread_elements()[", i, "]"), false),
+				          ";");
+			end_scope();
+			inherit_expression_dependencies(id, A);
+			inherit_expression_dependencies(id, B);
+			inherit_expression_dependencies(id, C);
+			break;
+		}
 		statement("simdgroup_multiply_accumulate(", to_expression(id), ", ",
 		          to_unpacked_expression(A), ", ",
 		          to_unpacked_expression(B), ", ",
@@ -11490,6 +11853,20 @@ void CompilerMSL::emit_instruction(const Instruction &instruction)
 		// Prevent GLSL cooperative matrix code from leaking into MSL output.
 		if (maybe_emit_cooperative_matrix_op(instruction))
 			break;
+
+		// Conversions to and from FP8 types, which are their bits.
+		if (opcode == OpFConvert || opcode == OpConvertSToF || opcode == OpConvertUToF || opcode == OpConvertFToS ||
+		    opcode == OpConvertFToU)
+		{
+			bool saturate = has_decoration(ops[1], DecorationSaturatedToLargestFloat8NormalConversionEXT);
+			auto expr = to_float8_conversion(get<SPIRType>(ops[0]), ops[2], saturate);
+			if (!expr.empty())
+			{
+				emit_op(ops[0], ops[1], expr, should_forward(ops[2]));
+				inherit_expression_dependencies(ops[1], ops[2]);
+				break;
+			}
+		}
 
 		CompilerGLSL::emit_instruction(instruction);
 		break;
@@ -17831,6 +18208,12 @@ string CompilerMSL::type_to_glsl(const SPIRType &type, uint32_t id, bool member)
 			SPIRV_CROSS_THROW("bfloat16 requires MSL 3.1 or later.");
 		type_name = backend.basic_bfloat16_type;
 		break;
+	case SPIRType::FloatE4M3:
+	case SPIRType::FloatE5M2:
+		// Metal has no 8-bit floating-point type: an FP8 value is its bits (SPV_EXT_float8 only loads, stores,
+		// copies and converts them), and conversions are spvFloatE4M3ToHalf() and spvFloatToFloatE4M3() etc.
+		type_name = "uchar";
+		break;
 	case SPIRType::AccelerationStructure:
 		if (msl_options.supports_msl_version(2, 4))
 			type_name = "raytracing::acceleration_structure<raytracing::instancing>";
@@ -17884,6 +18267,10 @@ string CompilerMSL::type_to_glsl(const SPIRType &type, uint32_t id, bool member)
 
 		// Only Subgroup scoped 8x8 matrices of floating-point components can be expressed.
 		validate_cooperative_matrix_type(*coop_type);
+		// An FP8 matrix holds its values as halfs, which represent every E4M3 and E5M2 value exactly.
+		auto &component = get<SPIRType>(coop_type->parent_type);
+		if (component.basetype == SPIRType::FloatE4M3 || component.basetype == SPIRType::FloatE5M2)
+			type_name = "half";
 		type_name = join("simdgroup_", type_name, "8x8");
 	}
 
@@ -17953,6 +18340,18 @@ string CompilerMSL::constant_op_expression(const SPIRConstantOp &cop)
 	case OpQuantizeToF16:
 		add_spv_func_and_recompile(SPVFuncImplQuantizeToF16);
 		return join("spvQuantizeToF16(", to_expression(cop.arguments[0]), ")");
+	case OpFConvert:
+	case OpConvertSToF:
+	case OpConvertUToF:
+	case OpConvertFToS:
+	case OpConvertFToU:
+	{
+		auto expr = to_float8_conversion(get<SPIRType>(cop.basetype), cop.arguments[0],
+		                                 has_decoration(cop.self, DecorationSaturatedToLargestFloat8NormalConversionEXT));
+		if (!expr.empty())
+			return expr;
+		return CompilerGLSL::constant_op_expression(cop);
+	}
 	default:
 		return CompilerGLSL::constant_op_expression(cop);
 	}
