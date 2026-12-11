@@ -7135,6 +7135,18 @@ void CompilerMSL::emit_custom_functions()
 			statement("");
 			break;
 
+		case SPVFuncImplSubgroupActiveOperand:
+			// Metal's compiler may merge a floating-point SIMD-group sum, product, minimum or maximum in a branch
+			// with the same one outside it, though their active lanes differ. An operand that depends on the
+			// active lanes keeps them apart.
+			statement("template<typename T>");
+			statement("inline T spvSubgroupActive(T v)");
+			begin_scope();
+			statement("return (simd_vote::vote_t)simd_active_threads_mask() == 0 ? T{} : v;");
+			end_scope();
+			statement("");
+			break;
+
 		case SPVFuncImplSubgroupBallot:
 			statement("inline uint4 spvSubgroupBallot(bool value)");
 			begin_scope();
@@ -18363,6 +18375,21 @@ void CompilerMSL::emit_subgroup_op(const Instruction &i)
 	if (scope != ScopeSubgroup)
 		SPIRV_CROSS_THROW("Only subgroup scope is supported.");
 
+	// Floating-point reductions and scans take an operand that depends on the active lanes,
+	// so Metal does not merge them with the same operation in other control flow.
+	auto emit_arithmetic_op = [&](uint32_t arg, const char *func) {
+		if (op != OpGroupNonUniformFAdd && op != OpGroupNonUniformFMul && op != OpGroupNonUniformFMin &&
+		    op != OpGroupNonUniformFMax)
+		{
+			emit_unary_func_op(result_type, id, arg, func);
+			return;
+		}
+		add_spv_func_and_recompile(SPVFuncImplSubgroupActiveOperand);
+		emit_op(result_type, id, join(func, "(spvSubgroupActive(", to_unpacked_expression(arg), "))"),
+		        should_forward(arg));
+		inherit_expression_dependencies(id, arg);
+	};
+
 	switch (op)
 	{
 	case OpGroupNonUniformElect:
@@ -18485,11 +18512,11 @@ case OpGroupNonUniform##op: \
 	{ \
 		auto operation = static_cast<GroupOperation>(ops[op_idx++]); \
 		if (operation == GroupOperationReduce) \
-			emit_unary_func_op(result_type, id, ops[op_idx], "simd_" #msl_op); \
+			emit_arithmetic_op(ops[op_idx], "simd_" #msl_op); \
 		else if (operation == GroupOperationInclusiveScan) \
-			emit_unary_func_op(result_type, id, ops[op_idx], "simd_prefix_inclusive_" #msl_op); \
+			emit_arithmetic_op(ops[op_idx], "simd_prefix_inclusive_" #msl_op); \
 		else if (operation == GroupOperationExclusiveScan) \
-			emit_unary_func_op(result_type, id, ops[op_idx], "simd_prefix_exclusive_" #msl_op); \
+			emit_arithmetic_op(ops[op_idx], "simd_prefix_exclusive_" #msl_op); \
 		else if (operation == GroupOperationClusteredReduce) \
 		{ \
 			uint32_t cluster_size = evaluate_constant_u32(ops[op_idx + 1]); \
@@ -18513,7 +18540,7 @@ case OpGroupNonUniform##op: \
 	{ \
 		auto operation = static_cast<GroupOperation>(ops[op_idx++]); \
 		if (operation == GroupOperationReduce) \
-			emit_unary_func_op(result_type, id, ops[op_idx], "simd_" #msl_op); \
+			emit_arithmetic_op(ops[op_idx], "simd_" #msl_op); \
 		else if (operation == GroupOperationInclusiveScan) \
 			SPIRV_CROSS_THROW("Metal doesn't support InclusiveScan for OpGroupNonUniform" #op "."); \
 		else if (operation == GroupOperationExclusiveScan) \

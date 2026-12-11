@@ -856,6 +856,7 @@ protected:
 		SPVFuncImplGatherCompareConstOffsets,
 		SPVFuncImplSubgroupBroadcast,
 		SPVFuncImplSubgroupBroadcastFirst,
+		SPVFuncImplSubgroupActiveOperand,
 		SPVFuncImplSubgroupBallot,
 		SPVFuncImplSubgroupInvocationIdFromBallot,
 		SPVFuncImplSubgroupBallotBitExtract,
