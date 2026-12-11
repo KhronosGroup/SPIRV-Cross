@@ -1,0 +1,340 @@
+; SPIR-V
+; Version: 1.6
+; Generator: Khronos Glslang Reference Front End; 11
+; Bound: 210
+; Schema: 0
+               OpCapability Shader
+               OpCapability Float16
+               OpCapability StorageBuffer16BitAccess
+               OpCapability VulkanMemoryModel
+               OpCapability CooperativeMatrixConversionsEXT
+               OpCapability CooperativeMatrixReductionsEXT
+               OpCapability CooperativeMatrixPerElementOperationsEXT
+               OpCapability CooperativeMatrixGetCoordinateEXT
+               OpCapability CooperativeMatrixKHR
+               OpExtension "SPV_EXT_cooperative_matrix_maintenance1"
+               OpExtension "SPV_KHR_cooperative_matrix"
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical Vulkan
+               OpEntryPoint GLCompute %4 "main" %51 %118 %131 %192
+               OpExecutionMode %4 LocalSize 32 1 1
+               OpSource GLSL 450
+               OpSourceExtension "GL_EXT_cooperative_matrix_maintenance1"
+               OpSourceExtension "GL_EXT_shader_explicit_arithmetic_types"
+               OpSourceExtension "GL_KHR_cooperative_matrix"
+               OpSourceExtension "GL_KHR_memory_scope_semantics"
+               OpName %4 "main"
+               OpName %10 "maxOf(f1;f1;"
+               OpName %8 "x"
+               OpName %9 "y"
+               OpName %14 "sumOf(f1;f1;"
+               OpName %12 "x"
+               OpName %13 "y"
+               OpName %23 "weigh(u1;u1;f1;f1;f1;"
+               OpName %18 "row"
+               OpName %19 "col"
+               OpName %20 "m"
+               OpName %21 "n"
+               OpName %22 "k"
+               OpName %32 "rowMax(f1<3><8><8><2>;"
+               OpName %31 "m"
+               OpName %35 "positions(f1<3><8><8><2>;"
+               OpName %34 "m"
+               OpName %49 "Params"
+               OpMemberName %49 0 "scale"
+               OpName %51 ""
+               OpName %61 "r"
+               OpName %68 "g"
+               OpName %72 "i"
+               OpName %95 "rc"
+               OpName %114 "m"
+               OpName %116 "In"
+               OpMemberName %116 0 "mn"
+               OpName %118 ""
+               OpName %121 "n"
+               OpName %125 "param"
+               OpName %129 "Out"
+               OpMemberName %129 0 "o"
+               OpName %131 ""
+               OpName %133 "q"
+               OpName %139 "s"
+               OpName %146 "p"
+               OpName %156 "a"
+               OpName %161 "b"
+               OpName %164 "d"
+               OpName %172 "mt"
+               OpName %185 "nt"
+               OpName %190 "Out16"
+               OpMemberName %190 0 "o16"
+               OpName %192 ""
+               OpName %195 "la"
+               OpName %202 "param"
+               OpDecorate %49 Block
+               OpMemberDecorate %49 0 Offset 0
+               OpDecorate %51 Binding 3
+               OpDecorate %51 DescriptorSet 0
+               OpDecorate %115 ArrayStride 4
+               OpDecorate %116 Block
+               OpMemberDecorate %116 0 Offset 0
+               OpDecorate %118 Binding 0
+               OpDecorate %118 DescriptorSet 0
+               OpDecorate %128 ArrayStride 4
+               OpDecorate %129 Block
+               OpMemberDecorate %129 0 Offset 0
+               OpDecorate %131 Binding 1
+               OpDecorate %131 DescriptorSet 0
+               OpDecorate %174 CooperativeMatrixTransposeEXT
+               OpDecorate %187 CooperativeMatrixTransposeEXT
+               OpDecorate %189 ArrayStride 2
+               OpDecorate %190 Block
+               OpMemberDecorate %190 0 Offset 0
+               OpDecorate %192 Binding 2
+               OpDecorate %192 DescriptorSet 0
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeFloat 32
+          %7 = OpTypeFunction %6 %6 %6
+         %16 = OpTypeInt 32 0
+         %17 = OpTypeFunction %6 %16 %16 %6 %6 %6
+         %25 = OpConstant %16 3
+         %26 = OpConstant %16 8
+         %27 = OpConstant %16 2
+         %28 = OpTypeCooperativeMatrixKHR %6 %25 %26 %26 %27
+         %29 = OpTypePointer Function %28
+         %30 = OpTypeFunction %28 %29
+         %44 = OpConstant %16 10
+         %49 = OpTypeStruct %6
+         %50 = OpTypePointer StorageBuffer %49
+         %51 = OpVariable %50 StorageBuffer
+         %52 = OpTypeInt 32 1
+         %53 = OpConstant %52 0
+         %54 = OpTypePointer StorageBuffer %6
+         %63 = OpConstant %52 1
+         %69 = OpConstant %6 -1
+         %70 = OpConstantComposite %28 %69
+         %71 = OpTypePointer Function %16
+         %73 = OpConstant %16 0
+         %83 = OpTypeBool
+         %86 = OpTypePointer Function %6
+         %89 = OpConstant %6 0
+         %93 = OpTypeVector %16 2
+         %94 = OpTypePointer Function %93
+        %103 = OpConstant %16 1
+        %115 = OpTypeRuntimeArray %6
+        %116 = OpTypeStruct %115
+        %117 = OpTypePointer StorageBuffer %116
+        %118 = OpVariable %117 StorageBuffer
+        %122 = OpConstant %16 64
+        %128 = OpTypeRuntimeArray %6
+        %129 = OpTypeStruct %128
+        %130 = OpTypePointer StorageBuffer %129
+        %131 = OpVariable %130 StorageBuffer
+        %135 = OpConstant %52 2
+        %141 = OpConstant %52 3
+        %144 = OpConstant %16 128
+        %149 = OpConstant %6 3
+        %152 = OpConstant %16 192
+        %154 = OpTypeCooperativeMatrixKHR %6 %25 %26 %26 %73
+        %155 = OpTypePointer Function %154
+        %159 = OpTypeCooperativeMatrixKHR %6 %25 %26 %26 %103
+        %160 = OpTypePointer Function %159
+        %167 = OpConstantComposite %28 %89
+        %170 = OpConstant %16 256
+        %180 = OpConstant %16 320
+        %182 = OpTypeFloat 16
+        %183 = OpTypeCooperativeMatrixKHR %182 %25 %26 %26 %73
+        %184 = OpTypePointer Function %183
+        %189 = OpTypeRuntimeArray %182
+        %190 = OpTypeStruct %189
+        %191 = OpTypePointer StorageBuffer %190
+        %192 = OpVariable %191 StorageBuffer
+        %193 = OpTypePointer StorageBuffer %182
+        %200 = OpConstant %16 384
+        %205 = OpConstant %16 448
+        %207 = OpTypeVector %16 3
+        %208 = OpConstant %16 32
+        %209 = OpConstantComposite %207 %208 %103 %103
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+        %114 = OpVariable %29 Function
+        %121 = OpVariable %29 Function
+        %125 = OpVariable %29 Function
+        %133 = OpVariable %29 Function
+        %139 = OpVariable %29 Function
+        %146 = OpVariable %29 Function
+        %156 = OpVariable %155 Function
+        %161 = OpVariable %160 Function
+        %164 = OpVariable %29 Function
+        %172 = OpVariable %160 Function
+        %185 = OpVariable %184 Function
+        %195 = OpVariable %155 Function
+        %202 = OpVariable %29 Function
+        %119 = OpAccessChain %54 %118 %53 %73
+        %120 = OpCooperativeMatrixLoadKHR %28 %119 %53 %26 None
+               OpStore %114 %120
+        %123 = OpAccessChain %54 %118 %53 %122
+        %124 = OpCooperativeMatrixLoadKHR %28 %123 %53 %26 None
+               OpStore %121 %124
+        %126 = OpLoad %28 %114
+               OpStore %125 %126
+        %127 = OpFunctionCall %28 %32 %125
+        %132 = OpAccessChain %54 %131 %53 %73
+               OpCooperativeMatrixStoreKHR %132 %127 %53 %26 None
+        %134 = OpLoad %28 %114
+        %136 = OpCooperativeMatrixReduceEXT %28 %134 Column %14
+               OpStore %133 %136
+        %137 = OpLoad %28 %133
+        %138 = OpAccessChain %54 %131 %53 %122
+               OpCooperativeMatrixStoreKHR %138 %137 %53 %26 None
+        %140 = OpLoad %28 %114
+        %142 = OpCooperativeMatrixReduceEXT %28 %140 Row|Column %14
+               OpStore %139 %142
+        %143 = OpLoad %28 %139
+        %145 = OpAccessChain %54 %131 %53 %144
+               OpCooperativeMatrixStoreKHR %145 %143 %53 %26 None
+        %147 = OpLoad %28 %114
+        %148 = OpLoad %28 %121
+        %150 = OpCooperativeMatrixPerElementOpEXT %28 %147 %23 %148 %149
+               OpStore %146 %150
+        %151 = OpLoad %28 %146
+        %153 = OpAccessChain %54 %131 %53 %152
+               OpCooperativeMatrixStoreKHR %153 %151 %53 %26 None
+        %157 = OpLoad %28 %114
+        %158 = OpCooperativeMatrixConvertUseEXT %154 %157
+               OpStore %156 %158
+        %162 = OpLoad %28 %121
+        %163 = OpCooperativeMatrixConvertUseEXT %159 %162
+               OpStore %161 %163
+        %165 = OpLoad %154 %156
+        %166 = OpLoad %159 %161
+        %168 = OpCooperativeMatrixMulAddKHR %28 %165 %166 %167
+               OpStore %164 %168
+        %169 = OpLoad %28 %164
+        %171 = OpAccessChain %54 %131 %53 %170
+               OpCooperativeMatrixStoreKHR %171 %169 %53 %26 None
+        %173 = OpLoad %28 %114
+        %174 = OpCooperativeMatrixConvertUseEXT %159 %173
+               OpStore %172 %174
+        %175 = OpLoad %28 %121
+        %176 = OpCooperativeMatrixConvertUseEXT %154 %175
+        %177 = OpLoad %159 %172
+        %178 = OpCooperativeMatrixMulAddKHR %28 %176 %177 %167
+               OpStore %164 %178
+        %179 = OpLoad %28 %164
+        %181 = OpAccessChain %54 %131 %53 %180
+               OpCooperativeMatrixStoreKHR %181 %179 %53 %26 None
+        %186 = OpLoad %28 %121
+        %187 = OpFConvert %183 %186
+               OpStore %185 %187
+        %188 = OpLoad %183 %185
+        %194 = OpAccessChain %193 %192 %53 %73
+               OpCooperativeMatrixStoreKHR %194 %188 %53 %26 None
+        %196 = OpAccessChain %54 %118 %53 %122
+        %197 = OpCooperativeMatrixLoadKHR %154 %196 %63 %26 None
+               OpStore %195 %197
+        %198 = OpLoad %154 %195
+        %199 = OpCooperativeMatrixConvertUseEXT %28 %198
+        %201 = OpAccessChain %54 %131 %53 %200
+               OpCooperativeMatrixStoreKHR %201 %199 %53 %26 None
+        %203 = OpLoad %28 %114
+               OpStore %202 %203
+        %204 = OpFunctionCall %28 %35 %202
+        %206 = OpAccessChain %54 %131 %53 %205
+               OpCooperativeMatrixStoreKHR %206 %204 %53 %26 None
+               OpReturn
+               OpFunctionEnd
+         %10 = OpFunction %6 None %7
+          %8 = OpFunctionParameter %6
+          %9 = OpFunctionParameter %6
+         %11 = OpLabel
+         %37 = OpExtInst %6 %1 FMax %8 %9
+               OpReturnValue %37
+               OpFunctionEnd
+         %14 = OpFunction %6 None %7
+         %12 = OpFunctionParameter %6
+         %13 = OpFunctionParameter %6
+         %15 = OpLabel
+         %40 = OpFAdd %6 %12 %13
+               OpReturnValue %40
+               OpFunctionEnd
+         %23 = OpFunction %6 None %17
+         %18 = OpFunctionParameter %16
+         %19 = OpFunctionParameter %16
+         %20 = OpFunctionParameter %6
+         %21 = OpFunctionParameter %6
+         %22 = OpFunctionParameter %6
+         %24 = OpLabel
+         %43 = OpFMul %6 %20 %22
+         %45 = OpIMul %16 %18 %44
+         %46 = OpIAdd %16 %45 %19
+         %47 = OpConvertUToF %6 %46
+         %48 = OpFAdd %6 %43 %47
+         %55 = OpAccessChain %54 %51 %53
+         %56 = OpLoad %6 %55
+         %57 = OpFMul %6 %21 %56
+         %58 = OpFAdd %6 %48 %57
+               OpReturnValue %58
+               OpFunctionEnd
+         %32 = OpFunction %28 None %30
+         %31 = OpFunctionParameter %29
+         %33 = OpLabel
+         %61 = OpVariable %29 Function
+         %62 = OpLoad %28 %31
+         %64 = OpCooperativeMatrixReduceEXT %28 %62 Row %10
+               OpStore %61 %64
+         %65 = OpLoad %28 %61
+               OpReturnValue %65
+               OpFunctionEnd
+         %35 = OpFunction %28 None %30
+         %34 = OpFunctionParameter %29
+         %36 = OpLabel
+         %68 = OpVariable %29 Function
+         %72 = OpVariable %71 Function
+         %95 = OpVariable %94 Function
+               OpStore %68 %70
+               OpStore %72 %73
+               OpBranch %74
+         %74 = OpLabel
+               OpLoopMerge %76 %77 None
+               OpBranch %78
+         %78 = OpLabel
+         %79 = OpLoad %16 %72
+         %80 = OpCooperativeMatrixLengthKHR %16 %28
+         %81 = OpBitcast %52 %80
+         %82 = OpBitcast %16 %81
+         %84 = OpULessThan %83 %79 %82
+               OpBranchConditional %84 %75 %76
+         %75 = OpLabel
+         %85 = OpLoad %16 %72
+         %87 = OpAccessChain %86 %34 %85
+         %88 = OpLoad %6 %87
+         %90 = OpFOrdGreaterThan %83 %88 %89
+               OpSelectionMerge %92 None
+               OpBranchConditional %90 %91 %92
+         %91 = OpLabel
+         %96 = OpLoad %28 %68
+         %97 = OpLoad %16 %72
+         %98 = OpCooperativeMatrixGetCoordinateEXT %93 %96 %97
+               OpStore %95 %98
+         %99 = OpLoad %16 %72
+        %100 = OpAccessChain %71 %95 %73
+        %101 = OpLoad %16 %100
+        %102 = OpIMul %16 %101 %26
+        %104 = OpAccessChain %71 %95 %103
+        %105 = OpLoad %16 %104
+        %106 = OpIAdd %16 %102 %105
+        %107 = OpConvertUToF %6 %106
+        %108 = OpAccessChain %86 %68 %99
+               OpStore %108 %107
+               OpBranch %92
+         %92 = OpLabel
+               OpBranch %77
+         %77 = OpLabel
+        %109 = OpLoad %16 %72
+        %110 = OpIAdd %16 %109 %63
+               OpStore %72 %110
+               OpBranch %74
+         %76 = OpLabel
+        %111 = OpLoad %28 %68
+               OpReturnValue %111
+               OpFunctionEnd

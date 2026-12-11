@@ -682,7 +682,7 @@ void Parser::parse(const Instruction &instruction)
 		uint32_t width = ops[1];
 		auto &type = set<SPIRType>(id, op);
 
-		if (width != 16 && width != 8 && length > 2)
+		if (width != 16 && width != 8 && width != 6 && width != 4 && length > 2)
 			SPIRV_CROSS_THROW("Unrecognized FP encoding mode for OpTypeFloat.");
 
 		if (width == 64)
@@ -709,8 +709,28 @@ void Parser::parse(const Instruction &instruction)
 				type.basetype = SPIRType::FloatE4M3;
 			else if (ops[2] == FPEncodingFloat8E5M2EXT)
 				type.basetype = SPIRType::FloatE5M2;
+			else if (ops[2] == FPEncodingFloat8UnsignedE8M0EXT)
+				type.basetype = SPIRType::FloatUE8M0;
+			else if (ops[2] == FPEncodingMXInt8EXT)
+				type.basetype = SPIRType::MXInt8;
 			else
 				SPIRV_CROSS_THROW("Invalid encoding for OpTypeFloat 8.");
+		}
+		else if (width == 6)
+		{
+			if (length > 2 && ops[2] == FPEncodingFloat6E2M3EXT)
+				type.basetype = SPIRType::FloatE2M3;
+			else if (length > 2 && ops[2] == FPEncodingFloat6E3M2EXT)
+				type.basetype = SPIRType::FloatE3M2;
+			else
+				SPIRV_CROSS_THROW("Invalid encoding for OpTypeFloat 6.");
+		}
+		else if (width == 4)
+		{
+			if (length > 2 && ops[2] == FPEncodingFloat4E2M1EXT)
+				type.basetype = SPIRType::FloatE2M1;
+			else
+				SPIRV_CROSS_THROW("Invalid encoding for OpTypeFloat 4.");
 		}
 		else
 			SPIRV_CROSS_THROW("Unrecognized bit-width of floating point type.");

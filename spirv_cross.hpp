@@ -963,6 +963,9 @@ protected:
 
 	bool traverse_all_reachable_opcodes(const SPIRBlock &block, OpcodeHandler &handler) const;
 	bool traverse_all_reachable_opcodes(const SPIRFunction &block, OpcodeHandler &handler) const;
+
+	// The function an OpCooperativeMatrixReduceEXT or OpCooperativeMatrixPerElementOpEXT calls, or 0.
+	static uint32_t get_cooperative_matrix_callee(spv::Op op, const uint32_t *ops, uint32_t length);
 	// This must be an ordered data structure so we always pick the same type aliases.
 	SmallVector<uint32_t> global_struct_cache;
 

@@ -1764,6 +1764,8 @@ uint32_t CompilerGLSL::type_to_packed_base_size(const SPIRType &type, BufferPack
 	case SPIRType::UByte:
 	case SPIRType::FloatE4M3:
 	case SPIRType::FloatE5M2:
+	case SPIRType::FloatUE8M0:
+	case SPIRType::MXInt8:
 		return 1;
 
 	default:
@@ -18550,6 +18552,11 @@ void CompilerGLSL::emit_function(SPIRFunction &func, const Bitset &return_flags)
 				uint32_t id = ops[2];
 
 				emit_function(get<SPIRFunction>(id), ir.meta[ops[1]].decoration.decoration_flags);
+			}
+			else if (uint32_t callee = get_cooperative_matrix_callee(op, ops, i.length))
+			{
+				// Cooperative matrix reductions and per-element operations call a function on components.
+				emit_function(get<SPIRFunction>(callee), Bitset());
 			}
 		}
 	}

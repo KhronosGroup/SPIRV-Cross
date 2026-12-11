@@ -1,0 +1,148 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+inline __attribute__((always_inline))
+float spvOCPSmallFloatToFloat(uint v, uint ebits, uint mbits, int bias)
+{
+    uint m = v & ((1u << mbits) - 1u);
+    uint e = (v >> mbits) & ((1u << ebits) - 1u);
+    float r = ldexp(float(e != 0u ? (m | (1u << mbits)) : m), int(max(e, 1u)) - bias - int(mbits));
+    return ((v >> (ebits + mbits)) & 1u) != 0u ? -r : r;
+}
+
+inline __attribute__((always_inline))
+float spvFloatE2M1ToFloat(uchar v)
+{
+    return spvOCPSmallFloatToFloat(v, 2u, 1u, 1);
+}
+
+template<uint N>
+vec<float, N> spvFloatE2M1ToFloat(vec<uchar, N> v)
+{
+    vec<float, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvFloatE2M1ToFloat(v[i]);
+    return r;
+}
+
+inline __attribute__((always_inline))
+float spvFloatE2M3ToFloat(uchar v)
+{
+    return spvOCPSmallFloatToFloat(v, 2u, 3u, 1);
+}
+
+template<uint N>
+vec<float, N> spvFloatE2M3ToFloat(vec<uchar, N> v)
+{
+    vec<float, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvFloatE2M3ToFloat(v[i]);
+    return r;
+}
+
+inline __attribute__((always_inline))
+float spvFloatE3M2ToFloat(uchar v)
+{
+    return spvOCPSmallFloatToFloat(v, 3u, 2u, 3);
+}
+
+template<uint N>
+vec<float, N> spvFloatE3M2ToFloat(vec<uchar, N> v)
+{
+    vec<float, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvFloatE3M2ToFloat(v[i]);
+    return r;
+}
+
+inline __attribute__((always_inline))
+float spvFloatUE8M0ToFloat(uchar v)
+{
+    return as_type<float>(v == 0xffu ? 0x7fc00000u : v == 0u ? 0x00400000u : uint(v) << 23);
+}
+
+template<uint N>
+vec<float, N> spvFloatUE8M0ToFloat(vec<uchar, N> v)
+{
+    vec<float, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvFloatUE8M0ToFloat(v[i]);
+    return r;
+}
+
+inline __attribute__((always_inline))
+float spvMXInt8ToFloat(uchar v)
+{
+    return float(as_type<char>(v)) * 0.015625f;
+}
+
+template<uint N>
+vec<float, N> spvMXInt8ToFloat(vec<uchar, N> v)
+{
+    vec<float, N> r;
+    for (uint i = 0; i < N; i++)
+        r[i] = spvMXInt8ToFloat(v[i]);
+    return r;
+}
+
+struct _8
+{
+    uint _m0[1];
+};
+
+struct _9
+{
+    float _m0[1];
+};
+
+struct _10
+{
+    uint _m0[1];
+};
+
+kernel void main0(device _8& _3 [[buffer(0)]], device _9& _4 [[buffer(1)]], device _10& _5 [[buffer(2)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+{
+    uint _63 = gl_GlobalInvocationID.x + 256u;
+    uint _64 = gl_GlobalInvocationID.x + 512u;
+    uint _66 = _3._m0[gl_GlobalInvocationID.x];
+    uint _68 = _3._m0[_63];
+    uint _70 = _3._m0[_64];
+    _4._m0[gl_GlobalInvocationID.x] = spvFloatE2M1ToFloat(uchar((_66 >> uint(gl_GlobalInvocationID.x % 29u)) & 15u));
+    uint _75 = gl_GlobalInvocationID.x % 27u;
+    _4._m0[_63] = spvFloatE2M3ToFloat(uchar((_68 >> uint(_75)) & 63u));
+    ushort _79 = ushort(_70);
+    _4._m0[_64] = spvFloatE3M2ToFloat(uchar((_79 >> uint(gl_GlobalInvocationID.x % 11u)) & 63u));
+    _4._m0[gl_GlobalInvocationID.x + 768u] = spvFloatE2M1ToFloat(uchar(((ulong(_66) | (ulong(_68) << 32ul)) >> ulong((gl_GlobalInvocationID.x * 7u) % 61u)) & 15u));
+    float2 _96 = spvFloatE2M3ToFloat(uchar2((uint2(_66, _68) >> uint(_75)) & 63u));
+    uint _99 = gl_GlobalInvocationID.x * 2u;
+    _4._m0[_99 + 1024u] = _96.x;
+    _4._m0[_99 + 1025u] = _96.y;
+    _4._m0[gl_GlobalInvocationID.x + 1536u] = spvFloatE2M1ToFloat(uchar((int(_70) >> uint(28u)) & 15u));
+    uchar4 _110 = as_type<uchar4>(as_type<float>(_66));
+    float4 _111 = spvMXInt8ToFloat(_110);
+    uint _112 = gl_GlobalInvocationID.x * 4u;
+    uint _113 = _112 + 1792u;
+    _4._m0[_113] = _111.x;
+    _4._m0[_113 + 1u] = _111.y;
+    _4._m0[_113 + 2u] = _111.z;
+    _4._m0[_113 + 3u] = _111.w;
+    _4._m0[gl_GlobalInvocationID.x + 2816u] = as_type<float>(_110);
+    float2 _131 = spvFloatUE8M0ToFloat(as_type<uchar2>(as_type<half>(ushort(_68))));
+    uint _134 = _99 + 3072u;
+    _4._m0[_134] = _131.x;
+    _4._m0[_134 + 1u] = _131.y;
+    half _138 = as_type<half>(_79);
+    uchar4 _139 = uchar4(uchar((uint(as_type<ushort>(_138))) & 15u), uchar(((uint(as_type<ushort>(_138)) >> 4u)) & 15u), uchar(((uint(as_type<ushort>(_138)) >> 8u)) & 15u), uchar(((uint(as_type<ushort>(_138)) >> 12u)) & 15u));
+    float4 _140 = spvFloatE2M1ToFloat(_139);
+    uint _141 = _112 + 3584u;
+    _4._m0[_141] = _140.x;
+    _4._m0[_141 + 1u] = _140.y;
+    _4._m0[_141 + 2u] = _140.z;
+    _4._m0[_141 + 3u] = _140.w;
+    _5._m0[gl_GlobalInvocationID.x] = uint(as_type<ushort>(as_type<half>(ushort(uint(_139.x) | (uint(_139.y) << 4u) | (uint(_139.z) << 8u) | (uint(_139.w) << 12u)))));
+}
+
