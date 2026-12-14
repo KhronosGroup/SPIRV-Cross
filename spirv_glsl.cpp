@@ -4502,7 +4502,7 @@ void CompilerGLSL::emit_output_variable_initializer(const SPIRVariable &var)
 				exprs.reserve(array_size);
 				auto &c = get<SPIRConstant>(var.initializer);
 				for (uint32_t j = 0; j < array_size; j++)
-					exprs.push_back(to_expression(get<SPIRConstant>(c.subconstants[j]).subconstants[i]));
+					exprs.push_back(to_expression(get<SPIRConstant>(c.subconstant(j)).subconstant(i)));
 				statement("const ", type_to_glsl(array_type), " ", lut_name, type_to_array_glsl(array_type, 0), " = ",
 				          type_to_glsl_constructor(array_type), "(", merge(exprs, ", "), ");");
 			}
@@ -4549,7 +4549,7 @@ void CompilerGLSL::emit_output_variable_initializer(const SPIRVariable &var)
 					{
 						auto chain =
 								access_chain_internal(var.self, &i, 1, ACCESS_CHAIN_INDEX_IS_LITERAL_BIT, &meta, nullptr);
-						statement(chain, " = ", to_expression(c.subconstants[i]), ";");
+						statement(chain, " = ", to_expression(c.subconstant(i)), ";");
 					}
 
 					if (is_patch)

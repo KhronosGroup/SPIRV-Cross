@@ -1307,7 +1307,7 @@ void CompilerHLSL::emit_builtin_variables()
 					if (has_member_decoration(type.self, i, DecorationBuiltIn))
 					{
 						builtin_to_initializer[get_member_decoration(type.self, i, DecorationBuiltIn)] =
-								c->subconstants[i];
+								c->subconstant(i);
 					}
 				}
 			}
