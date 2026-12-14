@@ -3714,7 +3714,7 @@ void CompilerMSL::add_plain_member_variable_to_interface_block(StorageClass stor
 		{
 			entry_func.fixup_hooks_in.push_back([=]() {
 				statement(qual_var_name, " = ", constant_expression(
-						this->get<SPIRConstant>(c->subconstants[mbr_idx])), ";");
+						this->get<SPIRConstant>(c->subconstant(mbr_idx))), ";");
 			});
 		}
 	}
@@ -4080,7 +4080,7 @@ void CompilerMSL::add_variable_to_interface_block(StorageClass storage, const st
 							uint32_t initializer = 0;
 							if (var.initializer)
 								if (auto *c = maybe_get<SPIRConstant>(var.initializer))
-									initializer = c->subconstants[mbr_idx];
+									initializer = c->subconstant(mbr_idx);
 
 							set<SPIRType>(ptr_type_id, ptr_type);
 							set<SPIRVariable>(var_id, ptr_type_id, StorageClassOutput, initializer);
@@ -15576,7 +15576,7 @@ void CompilerMSL::entry_point_args_builtin(string &ep_args)
 					    for (uint32_t i = 0; i < components; i++)
 					    {
 						    statement(builtin_to_glsl(BuiltInTessLevelOuter, StorageClassOutput), "[", i,
-						              "] = ", "half(", to_expression(c->subconstants[i]), ");");
+						              "] = ", "half(", to_expression(c->subconstant(i)), ");");
 					    }
 				    });
 			}
@@ -15597,7 +15597,7 @@ void CompilerMSL::entry_point_args_builtin(string &ep_args)
 						for (uint32_t i = 0; i < 2; i++)
 						{
 							statement(builtin_to_glsl(BuiltInTessLevelInner, StorageClassOutput), "[", i, "] = ",
-							          "half(", to_expression(c->subconstants[i]), ");");
+							          "half(", to_expression(c->subconstant(i)), ");");
 						}
 					});
 				}

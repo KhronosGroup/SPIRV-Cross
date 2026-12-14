@@ -1483,6 +1483,13 @@ struct SPIRConstant : IVariant
 		return m.columns;
 	}
 
+	// A replicated composite only stores one constituent, which stands in for every
+	// element or member of the composite.
+	inline ConstantID subconstant(uint32_t index) const
+	{
+		return subconstants[replicated ? 0u : index];
+	}
+
 	inline void make_null(const SPIRType &constant_type_)
 	{
 		m = {};
