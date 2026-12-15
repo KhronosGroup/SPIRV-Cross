@@ -20940,7 +20940,7 @@ const char *CompilerGLSL::ShaderSubgroupSupportHelper::get_extension_name(Candid
 		                                                "GL_KHR_shader_subgroup_basic",
 		                                                "GL_KHR_shader_subgroup_vote",
 		                                                "GL_KHR_shader_subgroup_arithmetic",
-		                                                "GL_NV_gpu_shader_5",
+		                                                "GL_NV_gpu_shader5",
 		                                                "GL_NV_shader_thread_group",
 		                                                "GL_NV_shader_thread_shuffle",
 		                                                "GL_ARB_shader_ballot",
@@ -20954,7 +20954,7 @@ SmallVector<std::string> CompilerGLSL::ShaderSubgroupSupportHelper::get_extra_re
 	switch (c)
 	{
 	case ARB_shader_ballot:
-		return { "GL_ARB_shader_int64" };
+		return { "GL_ARB_gpu_shader_int64" };
 	case AMD_gcn_shader:
 		return { "GL_AMD_gpu_shader_int64", "GL_NV_gpu_shader5" };
 	default:
@@ -20967,7 +20967,7 @@ const char *CompilerGLSL::ShaderSubgroupSupportHelper::get_extra_required_extens
 	switch (c)
 	{
 	case ARB_shader_ballot:
-		return "defined(GL_ARB_shader_int64)";
+		return "defined(GL_ARB_gpu_shader_int64)";
 	case AMD_gcn_shader:
 		return "(defined(GL_AMD_gpu_shader_int64) || defined(GL_NV_gpu_shader5))";
 	default:
