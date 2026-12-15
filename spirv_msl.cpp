@@ -21519,10 +21519,13 @@ void CompilerMSL::emit_mesh_outputs()
 				value = join("as_type<", type_to_glsl(get<SPIRType>(type_vert.member_types[index])), ">(", value,
 				             interface_word_swizzle(elem_type, part), ")");
 			statement("spvV.", to_member_name(type_vert, index), " = ", value, ";");
-			if (options.vertex.flip_vert_y && builtin == BuiltInPosition)
+			if (builtin == BuiltInPosition)
 			{
-				statement("spvV.", to_member_name(type_vert, index), ".y = -(", "spvV.",
-				          to_member_name(type_vert, index), ".y);", "    // Invert Y-axis for Metal");
+				string pos = join("spvV.", to_member_name(type_vert, index));
+				if (options.vertex.fixup_clipspace)
+					statement(pos, ".z = (", pos, ".z + ", pos, ".w) * 0.5;       // Adjust clip-space for Metal");
+				if (options.vertex.flip_vert_y)
+					statement(pos, ".y = -(", pos, ".y);", "    // Invert Y-axis for Metal");
 			}
 		}
 		statement("spvMesh.set_vertex(spvVI, spvV);");
