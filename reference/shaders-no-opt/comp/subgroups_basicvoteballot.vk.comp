@@ -4,8 +4,8 @@
 #extension GL_KHR_shader_subgroup_ballot : require
 #elif defined(GL_NV_shader_thread_group)
 #extension GL_NV_shader_thread_group : require
-#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_shader_int64)
-#extension GL_ARB_shader_int64 : enable
+#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_gpu_shader_int64)
+#extension GL_ARB_gpu_shader_int64 : enable
 #extension GL_ARB_shader_ballot : require
 #else
 #error No extensions available to emulate requested subgroup feature.
@@ -15,8 +15,8 @@
 #extension GL_KHR_shader_subgroup_basic : require
 #elif defined(GL_NV_shader_thread_group)
 #extension GL_NV_shader_thread_group : require
-#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_shader_int64)
-#extension GL_ARB_shader_int64 : enable
+#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_gpu_shader_int64)
+#extension GL_ARB_gpu_shader_int64 : enable
 #extension GL_ARB_shader_ballot : require
 #elif defined(GL_AMD_gcn_shader) && (defined(GL_AMD_gpu_shader_int64) || defined(GL_NV_gpu_shader5))
 #extension GL_AMD_gpu_shader_int64 : enable
@@ -30,8 +30,8 @@
 #extension GL_KHR_shader_subgroup_basic : require
 #elif defined(GL_NV_shader_thread_group)
 #extension GL_NV_shader_thread_group : require
-#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_shader_int64)
-#extension GL_ARB_shader_int64 : enable
+#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_gpu_shader_int64)
+#extension GL_ARB_gpu_shader_int64 : enable
 #extension GL_ARB_shader_ballot : require
 #else
 #error No extensions available to emulate requested subgroup feature.
@@ -55,8 +55,8 @@
 
 #if defined(GL_KHR_shader_subgroup_ballot)
 #extension GL_KHR_shader_subgroup_ballot : require
-#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_shader_int64)
-#extension GL_ARB_shader_int64 : enable
+#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_gpu_shader_int64)
+#extension GL_ARB_gpu_shader_int64 : enable
 #extension GL_ARB_shader_ballot : require
 #elif defined(GL_NV_shader_thread_shuffle)
 #extension GL_NV_shader_thread_shuffle : require
@@ -76,8 +76,8 @@
 #extension GL_AMD_gpu_shader_int64 : enable
 #extension GL_NV_gpu_shader5 : enable
 #extension GL_AMD_gcn_shader : require
-#elif defined(GL_NV_gpu_shader_5)
-#extension GL_NV_gpu_shader_5 : require
+#elif defined(GL_NV_gpu_shader5)
+#extension GL_NV_gpu_shader5 : require
 #elif defined(GL_ARB_shader_group_vote)
 #extension GL_ARB_shader_group_vote : require
 #else
@@ -88,8 +88,8 @@
 #extension GL_KHR_shader_subgroup_basic : require
 #elif defined(GL_NV_shader_thread_group)
 #extension GL_NV_shader_thread_group : require
-#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_shader_int64)
-#extension GL_ARB_shader_int64 : enable
+#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_gpu_shader_int64)
+#extension GL_ARB_gpu_shader_int64 : enable
 #extension GL_ARB_shader_ballot : require
 #elif defined(GL_AMD_gcn_shader) && (defined(GL_AMD_gpu_shader_int64) || defined(GL_NV_gpu_shader5))
 #extension GL_AMD_gpu_shader_int64 : enable
@@ -107,8 +107,8 @@
 #extension GL_KHR_shader_subgroup_ballot : require
 #elif defined(GL_NV_shader_thread_group)
 #extension GL_NV_shader_thread_group : require
-#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_shader_int64)
-#extension GL_ARB_shader_int64 : enable
+#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_gpu_shader_int64)
+#extension GL_ARB_gpu_shader_int64 : enable
 #extension GL_ARB_shader_ballot : require
 #else
 #error No extensions available to emulate requested subgroup feature.
@@ -256,7 +256,7 @@ uint subgroupBallotFindMSB(uvec4 value)
 bool subgroupAll(bool value) { return ballotAMD(value) == ballotAMD(true); }
 bool subgroupAny(bool value) { return ballotAMD(value) != 0ull; }
 bool subgroupAllEqual(bool value) { uint64_t b = ballotAMD(value); return b == 0ull || b == ballotAMD(true); }
-#elif defined(GL_NV_gpu_shader_5)
+#elif defined(GL_NV_gpu_shader5)
 bool subgroupAll(bool value) { return allThreadsNV(value); }
 bool subgroupAny(bool value) { return anyThreadNV(value); }
 bool subgroupAllEqual(bool value) { return allThreadsEqualNV(value); }

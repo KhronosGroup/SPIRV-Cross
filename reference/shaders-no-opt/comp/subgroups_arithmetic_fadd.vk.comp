@@ -4,8 +4,8 @@
 #extension GL_KHR_shader_subgroup_ballot : require
 #elif defined(GL_NV_shader_thread_group)
 #extension GL_NV_shader_thread_group : require
-#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_shader_int64)
-#extension GL_ARB_shader_int64 : enable
+#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_gpu_shader_int64)
+#extension GL_ARB_gpu_shader_int64 : enable
 #extension GL_ARB_shader_ballot : require
 #else
 #error No extensions available to emulate requested subgroup feature.
@@ -15,8 +15,8 @@
 #extension GL_KHR_shader_subgroup_basic : require
 #elif defined(GL_NV_shader_thread_group)
 #extension GL_NV_shader_thread_group : require
-#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_shader_int64)
-#extension GL_ARB_shader_int64 : enable
+#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_gpu_shader_int64)
+#extension GL_ARB_gpu_shader_int64 : enable
 #extension GL_ARB_shader_ballot : require
 #elif defined(GL_AMD_gcn_shader) && (defined(GL_AMD_gpu_shader_int64) || defined(GL_NV_gpu_shader5))
 #extension GL_AMD_gpu_shader_int64 : enable
@@ -30,8 +30,8 @@
 #extension GL_KHR_shader_subgroup_ballot : require
 #elif defined(GL_NV_shader_thread_group)
 #extension GL_NV_shader_thread_group : require
-#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_shader_int64)
-#extension GL_ARB_shader_int64 : enable
+#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_gpu_shader_int64)
+#extension GL_ARB_gpu_shader_int64 : enable
 #extension GL_ARB_shader_ballot : require
 #else
 #error No extensions available to emulate requested subgroup feature.

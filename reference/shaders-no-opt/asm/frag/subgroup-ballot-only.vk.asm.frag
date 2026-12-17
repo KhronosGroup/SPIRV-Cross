@@ -4,8 +4,8 @@
 #extension GL_KHR_shader_subgroup_ballot : require
 #elif defined(GL_NV_shader_thread_group)
 #extension GL_NV_shader_thread_group : require
-#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_shader_int64)
-#extension GL_ARB_shader_int64 : enable
+#elif defined(GL_ARB_shader_ballot) && defined(GL_ARB_gpu_shader_int64)
+#extension GL_ARB_gpu_shader_int64 : enable
 #extension GL_ARB_shader_ballot : require
 #else
 #error No extensions available to emulate requested subgroup feature.
