@@ -7021,32 +7021,24 @@ void CompilerMSL::emit_custom_functions()
 			for (uint32_t i = 0; i < texture_addr_space_count; i++)
 			{
 				statement("// Wrapper function that processes a ", texture_addr_spaces[i], " texture gather with a constant offset array.");
-				statement("template<typename Tex, typename Toff, typename... Tp>");
-				statement("inline spvGatherReturn<Tex, Tp...> spvGatherConstOffsets(const ", texture_addr_spaces[i], " Tex& t, sampler s, "
-						  "Toff coffsets, component c, Tp... params) METAL_CONST_ARG(c)");
-				begin_scope();
-				statement("spvGatherReturn<Tex, Tp...> rslts[4];");
-				statement("for (uint i = 0; i < 4; i++)");
+				statement("template<typename Tex, typename... Tp>");
+				statement(k_force_inline);
+				statement("spvGatherReturn<Tex, Tp...> spvGatherConstOffsets(const ", texture_addr_spaces[i], " Tex& t, sampler s, "
+				          "int2 o0, int2 o1, int2 o2, int2 o3, component c, Tp... params) METAL_CONST_ARG(c)");
 				begin_scope();
 				statement("switch (c)");
 				begin_scope();
-				// Work around texture::gather() requiring its component parameter to be a constant expression
+				// Work around texture::gather() requiring its component and offset parameters to be constant expressions.
+				// Unroll the four taps explicitly so Metal does not depend on loop unrolling at low optimization levels.
 				statement("case component::x:");
-				statement("    rslts[i] = t.gather(s, params..., coffsets[i], component::x);");
-				statement("    break;");
+				statement("    return spvGatherReturn<Tex, Tp...>(t.gather(s, params..., o0, component::x).w, t.gather(s, params..., o1, component::x).w, t.gather(s, params..., o2, component::x).w, t.gather(s, params..., o3, component::x).w);");
 				statement("case component::y:");
-				statement("    rslts[i] = t.gather(s, params..., coffsets[i], component::y);");
-				statement("    break;");
+				statement("    return spvGatherReturn<Tex, Tp...>(t.gather(s, params..., o0, component::y).w, t.gather(s, params..., o1, component::y).w, t.gather(s, params..., o2, component::y).w, t.gather(s, params..., o3, component::y).w);");
 				statement("case component::z:");
-				statement("    rslts[i] = t.gather(s, params..., coffsets[i], component::z);");
-				statement("    break;");
+				statement("    return spvGatherReturn<Tex, Tp...>(t.gather(s, params..., o0, component::z).w, t.gather(s, params..., o1, component::z).w, t.gather(s, params..., o2, component::z).w, t.gather(s, params..., o3, component::z).w);");
 				statement("case component::w:");
-				statement("    rslts[i] = t.gather(s, params..., coffsets[i], component::w);");
-				statement("    break;");
+				statement("    return spvGatherReturn<Tex, Tp...>(t.gather(s, params..., o0, component::w).w, t.gather(s, params..., o1, component::w).w, t.gather(s, params..., o2, component::w).w, t.gather(s, params..., o3, component::w).w);");
 				end_scope();
-				end_scope();
-				// Pull all values from the i0j0 component of each gather footprint
-				statement("return spvGatherReturn<Tex, Tp...>(rslts[0].w, rslts[1].w, rslts[2].w, rslts[3].w);");
 				end_scope();
 				statement("");
 			}
@@ -7057,17 +7049,14 @@ void CompilerMSL::emit_custom_functions()
 			for (uint32_t i = 0; i < texture_addr_space_count; i++)
 			{
 				statement("// Wrapper function that processes a ", texture_addr_spaces[i], " texture gather with a constant offset array.");
-				statement("template<typename Tex, typename Toff, typename... Tp>");
-				statement("inline spvGatherCompareReturn<Tex, Tp...> spvGatherCompareConstOffsets(const ", texture_addr_spaces[i], " Tex& t, sampler s, "
-						  "Toff coffsets, Tp... params)");
+				statement("template<typename Tex, typename... Tp>");
+				statement(k_force_inline);
+				statement("spvGatherCompareReturn<Tex, Tp...> spvGatherCompareConstOffsets(const ", texture_addr_spaces[i], " Tex& t, sampler s, "
+				          "int2 o0, int2 o1, int2 o2, int2 o3, Tp... params)");
 				begin_scope();
-				statement("spvGatherCompareReturn<Tex, Tp...> rslts[4];");
-				statement("for (uint i = 0; i < 4; i++)");
-				begin_scope();
-				statement("    rslts[i] = t.gather_compare(s, params..., coffsets[i]);");
-				end_scope();
-				// Pull all values from the i0j0 component of each gather footprint
-				statement("return spvGatherCompareReturn<Tex, Tp...>(rslts[0].w, rslts[1].w, rslts[2].w, rslts[3].w);");
+				// Pull all values from the i0j0 component of each gather footprint.
+				// Unroll the four taps explicitly so every offset remains a compile-time constant expression.
+				statement("return spvGatherCompareReturn<Tex, Tp...>(t.gather_compare(s, params..., o0).w, t.gather_compare(s, params..., o1).w, t.gather_compare(s, params..., o2).w, t.gather_compare(s, params..., o3).w);");
 				end_scope();
 				statement("");
 			}
@@ -13071,11 +13060,39 @@ string CompilerMSL::to_function_args(const TextureFunctionArguments &args, bool 
 			used_swizzle_buffer = true;
 		}
 
-		// Const offsets gather puts the const offsets before the other args.
+		// Const offsets gather puts the 4 unpacked constant offsets before the other args
+		// so every gather()/gather_compare() call receives a compile-time constant int2 offset.
 		if (args.has_array_offsets)
 		{
 			forward = forward && should_forward(args.offset);
-			farg_str += ", " + to_unpacked_expression(args.offset);
+			auto *c = maybe_get<SPIRConstant>(args.offset);
+			auto &offset_type = expression_type(args.offset);
+			bool needs_int2_cast = offset_type.basetype != SPIRType::Int;
+			if (c && c->subconstants.size() == 4)
+			{
+				for (uint32_t i = 0; i < 4; i++)
+				{
+					auto elem_expr = to_expression(c->subconstants[i]);
+					if (needs_int2_cast)
+						elem_expr = join("int2(", elem_expr, ")");
+					farg_str += ", " + elem_expr;
+				}
+			}
+			else if (c && c->constant_is_null())
+			{
+				farg_str += ", int2(0), int2(0), int2(0), int2(0)";
+			}
+			else
+			{
+				auto offset_expr = to_enclosed_unpacked_expression(args.offset);
+				for (uint32_t i = 0; i < 4; i++)
+				{
+					auto elem_expr = join(offset_expr, "[", i, "]");
+					if (needs_int2_cast)
+						elem_expr = join("int2(", elem_expr, ")");
+					farg_str += ", " + elem_expr;
+				}
+			}
 		}
 
 		// Const offsets gather or swizzled gather puts the component before the other args.
