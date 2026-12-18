@@ -48,39 +48,27 @@ template<typename Tex, typename... Tp>
 using spvGatherCompareReturn = decltype(declval<Tex>().gather_compare(declval<sampler>(), declval<Tp>()...));
 
 // Wrapper function that processes a device texture gather with a constant offset array.
-template<typename Tex, typename Toff, typename... Tp>
-inline spvGatherCompareReturn<Tex, Tp...> spvGatherCompareConstOffsets(const device Tex& t, sampler s, Toff coffsets, Tp... params)
+template<typename Tex, typename... Tp>
+static inline __attribute__((always_inline))
+spvGatherCompareReturn<Tex, Tp...> spvGatherCompareConstOffsets(const device Tex& t, sampler s, int2 o0, int2 o1, int2 o2, int2 o3, Tp... params)
 {
-    spvGatherCompareReturn<Tex, Tp...> rslts[4];
-    for (uint i = 0; i < 4; i++)
-    {
-            rslts[i] = t.gather_compare(s, params..., coffsets[i]);
-    }
-    return spvGatherCompareReturn<Tex, Tp...>(rslts[0].w, rslts[1].w, rslts[2].w, rslts[3].w);
+    return spvGatherCompareReturn<Tex, Tp...>(t.gather_compare(s, params..., o0).w, t.gather_compare(s, params..., o1).w, t.gather_compare(s, params..., o2).w, t.gather_compare(s, params..., o3).w);
 }
 
 // Wrapper function that processes a constant texture gather with a constant offset array.
-template<typename Tex, typename Toff, typename... Tp>
-inline spvGatherCompareReturn<Tex, Tp...> spvGatherCompareConstOffsets(const constant Tex& t, sampler s, Toff coffsets, Tp... params)
+template<typename Tex, typename... Tp>
+static inline __attribute__((always_inline))
+spvGatherCompareReturn<Tex, Tp...> spvGatherCompareConstOffsets(const constant Tex& t, sampler s, int2 o0, int2 o1, int2 o2, int2 o3, Tp... params)
 {
-    spvGatherCompareReturn<Tex, Tp...> rslts[4];
-    for (uint i = 0; i < 4; i++)
-    {
-            rslts[i] = t.gather_compare(s, params..., coffsets[i]);
-    }
-    return spvGatherCompareReturn<Tex, Tp...>(rslts[0].w, rslts[1].w, rslts[2].w, rslts[3].w);
+    return spvGatherCompareReturn<Tex, Tp...>(t.gather_compare(s, params..., o0).w, t.gather_compare(s, params..., o1).w, t.gather_compare(s, params..., o2).w, t.gather_compare(s, params..., o3).w);
 }
 
 // Wrapper function that processes a thread texture gather with a constant offset array.
-template<typename Tex, typename Toff, typename... Tp>
-inline spvGatherCompareReturn<Tex, Tp...> spvGatherCompareConstOffsets(const thread Tex& t, sampler s, Toff coffsets, Tp... params)
+template<typename Tex, typename... Tp>
+static inline __attribute__((always_inline))
+spvGatherCompareReturn<Tex, Tp...> spvGatherCompareConstOffsets(const thread Tex& t, sampler s, int2 o0, int2 o1, int2 o2, int2 o3, Tp... params)
 {
-    spvGatherCompareReturn<Tex, Tp...> rslts[4];
-    for (uint i = 0; i < 4; i++)
-    {
-            rslts[i] = t.gather_compare(s, params..., coffsets[i]);
-    }
-    return spvGatherCompareReturn<Tex, Tp...>(rslts[0].w, rslts[1].w, rslts[2].w, rslts[3].w);
+    return spvGatherCompareReturn<Tex, Tp...>(t.gather_compare(s, params..., o0).w, t.gather_compare(s, params..., o1).w, t.gather_compare(s, params..., o2).w, t.gather_compare(s, params..., o3).w);
 }
 
 template <typename T>
@@ -123,7 +111,7 @@ struct main0_in
 fragment main0_out main0(main0_in in [[stage_in]], texture2d<float> tex [[texture(0)]], sampler texSmplr [[sampler(0)]])
 {
     main0_out out = {};
-    out.FragColor = spvGatherCompareConstOffsets(spvDepthCast(tex), texSmplr, _38, in.coord, in.compare_value.x);
+    out.FragColor = spvGatherCompareConstOffsets(spvDepthCast(tex), texSmplr, int2(-8, 3), int2(-4, 7), int2(0, 3), int2(3, 0), in.coord, in.compare_value.x);
     return out;
 }
 
