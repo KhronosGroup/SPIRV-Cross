@@ -2192,9 +2192,6 @@ uint32_t Compiler::evaluate_spec_constant_u32(const SPIRConstantOp &spec) const
 		binary_spec_op(BitwiseXor, ^);
 		binary_spec_op(LogicalAnd, &);
 		binary_spec_op(LogicalOr, |);
-		binary_spec_op(ShiftLeftLogical, <<);
-		binary_spec_op(ShiftRightLogical, >>);
-		binary_spec_op_cast(ShiftRightArithmetic, >>, int32_t);
 		binary_spec_op(LogicalEqual, ==);
 		binary_spec_op(LogicalNotEqual, !=);
 		binary_spec_op(IEqual, ==);
@@ -2210,6 +2207,23 @@ uint32_t Compiler::evaluate_spec_constant_u32(const SPIRConstantOp &spec) const
 #undef binary_spec_op
 #undef binary_spec_op_cast
 
+	case OpShiftLeftLogical:
+	case OpShiftRightLogical:
+	case OpShiftRightArithmetic:
+	{
+		uint32_t base = eval_u32(spec.arguments[0]);
+		uint32_t shift = eval_u32(spec.arguments[1]);
+		if (shift >= 32)
+			SPIRV_CROSS_THROW("Undefined behavior in shift, shift >= 32.\n");
+		if (spec.opcode == OpShiftLeftLogical)
+			value = base << shift;
+		else if (spec.opcode == OpShiftRightLogical)
+			value = base >> shift;
+		else
+			value = uint32_t(int32_t(base) >> shift);
+		break;
+	}
+
 	case OpLogicalNot:
 		value = uint32_t(!eval_u32(spec.arguments[0]));
 		break;
@@ -2219,7 +2233,8 @@ uint32_t Compiler::evaluate_spec_constant_u32(const SPIRConstantOp &spec) const
 		break;
 
 	case OpSNegate:
-		value = uint32_t(-int32_t(eval_u32(spec.arguments[0])));
+		// Integer negation wraps, so negate in unsigned space.
+		value = 0u - eval_u32(spec.arguments[0]);
 		break;
 
 	case OpSelect:
@@ -2242,6 +2257,8 @@ uint32_t Compiler::evaluate_spec_constant_u32(const SPIRConstantOp &spec) const
 		auto b = int32_t(eval_u32(spec.arguments[1]));
 		if (b == 0)
 			SPIRV_CROSS_THROW("Undefined behavior in SRem, b == 0.\n");
+		if (a == (std::numeric_limits<int32_t>::min)() && b == -1)
+			SPIRV_CROSS_THROW("Undefined behavior in SRem, signed overflow.\n");
 		value = a % b;
 		break;
 	}
@@ -2252,6 +2269,8 @@ uint32_t Compiler::evaluate_spec_constant_u32(const SPIRConstantOp &spec) const
 		auto b = int32_t(eval_u32(spec.arguments[1]));
 		if (b == 0)
 			SPIRV_CROSS_THROW("Undefined behavior in SMod, b == 0.\n");
+		if (a == (std::numeric_limits<int32_t>::min)() && b == -1)
+			SPIRV_CROSS_THROW("Undefined behavior in SMod, signed overflow.\n");
 		auto v = a % b;
 
 		// Makes sure we match the sign of b, not a.
@@ -2277,6 +2296,8 @@ uint32_t Compiler::evaluate_spec_constant_u32(const SPIRConstantOp &spec) const
 		auto b = int32_t(eval_u32(spec.arguments[1]));
 		if (b == 0)
 			SPIRV_CROSS_THROW("Undefined behavior in SDiv, b == 0.\n");
+		if (a == (std::numeric_limits<int32_t>::min)() && b == -1)
+			SPIRV_CROSS_THROW("Undefined behavior in SDiv, signed overflow.\n");
 		value = a / b;
 		break;
 	}
