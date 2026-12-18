@@ -17538,6 +17538,12 @@ const std::unordered_set<std::string> &CompilerMSL::get_illegal_func_names()
 		"float8",
 		"float16",
 		"signed",
+		"bias",
+		"level",
+		"gradient2d",
+		"gradientcube",
+		"gradient3d",
+		"min_lod_clamp",
 	};
 
 	return illegal_func_names;
