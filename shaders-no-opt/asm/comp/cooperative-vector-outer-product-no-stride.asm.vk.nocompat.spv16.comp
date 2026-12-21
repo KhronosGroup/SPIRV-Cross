@@ -1,0 +1,47 @@
+; SPIR-V
+; Version: 1.6
+; Generator: Khronos SPIR-V Tools Assembler; 0
+; Schema: 0
+               OpCapability Shader
+               OpCapability Float16
+               OpCapability StorageBuffer16BitAccess
+               OpCapability VulkanMemoryModel
+               OpCapability CooperativeVectorNV
+               OpCapability CooperativeVectorTrainingNV
+               OpExtension "SPV_NV_cooperative_vector"
+               OpMemoryModel Logical Vulkan
+               OpEntryPoint GLCompute %main "main" %ssbo
+               OpExecutionMode %main LocalSize 64 1 1
+               OpName %main "main"
+               OpName %Q "Q"
+               OpMemberName %Q 0 "data_q"
+               OpName %ssbo ""
+               OpDecorate %_runtimearr_half ArrayStride 2
+               OpDecorate %Q Block
+               OpMemberDecorate %Q 0 Offset 0
+               OpDecorate %ssbo Binding 0
+               OpDecorate %ssbo DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %half = OpTypeFloat 16
+       %uint = OpTypeInt 32 0
+    %uint_16 = OpConstant %uint 16
+     %uint_0 = OpConstant %uint 0
+        %int = OpTypeInt 32 1
+      %int_3 = OpConstant %int 3
+      %int_0 = OpConstant %int 0
+        %vec = OpTypeVectorIdEXT %half %uint_16
+%_ptr_Function_vec = OpTypePointer Function %vec
+%_runtimearr_half = OpTypeRuntimeArray %half
+          %Q = OpTypeStruct %_runtimearr_half
+%_ptr_StorageBuffer_Q = OpTypePointer StorageBuffer %Q
+       %ssbo = OpVariable %_ptr_StorageBuffer_Q StorageBuffer
+%_ptr_StorageBuffer_arr = OpTypePointer StorageBuffer %_runtimearr_half
+       %main = OpFunction %void None %3
+          %5 = OpLabel
+          %v = OpVariable %_ptr_Function_vec Function
+      %chain = OpAccessChain %_ptr_StorageBuffer_arr %ssbo %int_0
+         %ld = OpLoad %vec %v
+               OpCooperativeVectorOuterProductAccumulateNV %chain %uint_0 %ld %ld %int_3 %int_0
+               OpReturn
+               OpFunctionEnd

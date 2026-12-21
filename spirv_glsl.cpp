@@ -16895,7 +16895,7 @@ void CompilerGLSL::emit_instruction(const Instruction &instruction)
 		auto v2 = ops[3];
 		auto matrix_layout_id = ops[4];
 		auto matrix_iterpretation_id = ops[5];
-		auto matrix_stride_id = length >= 6 ? ops[6] : 0;
+		auto matrix_stride_id = length >= 7 ? ops[6] : 0;
 		statement(join("coopVecOuterProductAccumulateNV(", to_expression(v1), ", ", to_expression(v2), ", ",
 		               to_expression(buf), ", ", to_expression(offset), ", ",
 		               matrix_stride_id ? to_expression(matrix_stride_id) : "0",
