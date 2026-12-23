@@ -16624,6 +16624,11 @@ void CompilerMSL::fix_up_shader_inputs_outputs()
 					if (workgroup_size_id)
 						statement(to_expression(var_id), " += ", to_dereferenced_expression(builtin_dispatch_base_id),
 						          " * ", to_expression(workgroup_size_id), ";");
+					else if (execution.flags.get(ExecutionModeLocalSizeId))
+						statement(to_expression(var_id), " += ", to_dereferenced_expression(builtin_dispatch_base_id),
+						          " * uint3(", to_expression(execution.workgroup_size.id_x), ", ",
+						          to_expression(execution.workgroup_size.id_y), ", ",
+						          to_expression(execution.workgroup_size.id_z), ");");
 					else
 						statement(to_expression(var_id), " += ", to_dereferenced_expression(builtin_dispatch_base_id),
 						          " * uint3(", execution.workgroup_size.x, ", ", execution.workgroup_size.y, ", ",
