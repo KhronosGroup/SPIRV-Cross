@@ -1,0 +1,21 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct SSBO
+{
+    uint values[1];
+};
+
+constant uint _6_tmp [[function_constant(1)]];
+constant uint _6 = is_function_constant_defined(_6_tmp) ? _6_tmp : 11u;
+constant uint _8_tmp [[function_constant(2)]];
+constant uint _8 = is_function_constant_defined(_8_tmp) ? _8_tmp : 12u;
+
+kernel void main0(device SSBO& _10 [[buffer(0)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]], uint3 spvDispatchBase [[grid_origin]])
+{
+    gl_GlobalInvocationID += spvDispatchBase * uint3(_6, 1u, _8);
+    _10.values[gl_GlobalInvocationID.x] = gl_GlobalInvocationID.x;
+}
+
