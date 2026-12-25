@@ -1,0 +1,19 @@
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+struct _5
+{
+    uint _m0[1];
+};
+
+constant uint a = {};
+constant uint a_1 = {};
+
+kernel void main0(device _5& _6 [[buffer(0)]])
+{
+    _6._m0[0] = a;
+    _6._m0[1] = a_1;
+}
+

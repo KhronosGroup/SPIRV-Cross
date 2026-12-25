@@ -8941,6 +8941,7 @@ void CompilerMSL::emit_specialization_constants_and_structs()
 			if (type.basetype == SPIRType::Void)
 				return;
 
+			add_resource_name(undef.self);
 			// Undefined global memory is not allowed in MSL.
 			// Declare constant and init to zeros. Use {}, as global constructors can break Metal.
 			statement(

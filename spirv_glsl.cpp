@@ -4211,6 +4211,7 @@ void CompilerGLSL::emit_resources()
 				if (type_is_top_level_block(type))
 					continue;
 
+				add_resource_name(undef.self);
 				string initializer;
 				if (options.force_zero_initialized_variables && type_can_zero_initialize(type))
 					initializer = join(" = ", to_zero_initialized_expression(undef.basetype));
