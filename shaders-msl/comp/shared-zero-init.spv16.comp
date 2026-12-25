@@ -1,0 +1,17 @@
+#version 450
+#extension GL_EXT_null_initializer : enable
+layout(local_size_x = 4) in;
+
+shared float sShared[4] = {};
+
+layout(std430, binding = 0) buffer SSBO
+{
+    float data[];
+};
+
+void main()
+{
+    sShared[gl_LocalInvocationIndex] += data[gl_GlobalInvocationID.x];
+    barrier();
+    data[gl_GlobalInvocationID.x] = sShared[3u - gl_LocalInvocationIndex];
+}
