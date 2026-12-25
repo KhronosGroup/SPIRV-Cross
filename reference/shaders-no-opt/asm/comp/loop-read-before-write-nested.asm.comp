@@ -1,0 +1,29 @@
+#version 450
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+
+layout(binding = 0, std430) buffer B
+{
+    uint a[];
+} _12;
+
+layout(binding = 1, std430) buffer C
+{
+    uint n;
+    uint o[];
+} _29;
+
+void main()
+{
+    uint _17 = _12.a[0];
+    for (uint _59 = 0u; _59 < _29.n; _59++)
+    {
+        for (uint _60 = 0u; _60 < _29.n; )
+        {
+            _29.o[_60] = _17 + _60;
+            _60++;
+            continue;
+        }
+        _12.a[0] = _59;
+    }
+}
+

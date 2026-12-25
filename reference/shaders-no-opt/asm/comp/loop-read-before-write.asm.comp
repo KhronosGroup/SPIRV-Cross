@@ -1,0 +1,17 @@
+#version 450
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+
+layout(binding = 0, std430) buffer buf
+{
+    uint _m0[];
+} buf_1;
+
+void main()
+{
+    uint x = buf_1._m0[0];
+    for (uint i = 0u; i < 2u; i++)
+    {
+        buf_1._m0[0] = x + 1u;
+    }
+}
+

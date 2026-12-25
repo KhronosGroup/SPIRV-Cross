@@ -1,0 +1,86 @@
+; SPIR-V
+; Version: 1.0
+; Generator: Khronos Glslang Reference Front End; 11
+; Bound: 61
+; Schema: 0
+               OpCapability Shader
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %4 "main"
+               OpExecutionMode %4 LocalSize 1 1 1
+               OpSource GLSL 450
+               OpName %4 "main"
+               OpName %10 "B"
+               OpMemberName %10 0 "a"
+               OpName %12 ""
+               OpName %27 "C"
+               OpMemberName %27 0 "n"
+               OpMemberName %27 1 "o"
+               OpName %29 ""
+               OpDecorate %9 ArrayStride 4
+               OpDecorate %10 BufferBlock
+               OpMemberDecorate %10 0 Offset 0
+               OpDecorate %12 Binding 0
+               OpDecorate %12 DescriptorSet 0
+               OpDecorate %26 ArrayStride 4
+               OpDecorate %27 BufferBlock
+               OpMemberDecorate %27 0 Offset 0
+               OpMemberDecorate %27 1 Offset 4
+               OpDecorate %29 Binding 1
+               OpDecorate %29 DescriptorSet 0
+               OpDecorate %58 BuiltIn WorkgroupSize
+          %2 = OpTypeVoid
+          %3 = OpTypeFunction %2
+          %6 = OpTypeInt 32 0
+          %9 = OpTypeRuntimeArray %6
+         %10 = OpTypeStruct %9
+         %11 = OpTypePointer Uniform %10
+         %12 = OpVariable %11 Uniform
+         %13 = OpTypeInt 32 1
+         %14 = OpConstant %13 0
+         %15 = OpTypePointer Uniform %6
+         %19 = OpConstant %6 0
+         %26 = OpTypeRuntimeArray %6
+         %27 = OpTypeStruct %6 %26
+         %28 = OpTypePointer Uniform %27
+         %29 = OpVariable %28 Uniform
+         %32 = OpTypeBool
+         %44 = OpConstant %13 1
+         %56 = OpTypeVector %6 3
+         %57 = OpConstant %6 1
+         %58 = OpConstantComposite %56 %57 %57 %57
+          %4 = OpFunction %2 None %3
+          %5 = OpLabel
+         %16 = OpAccessChain %15 %12 %14 %14
+         %17 = OpLoad %6 %16
+               OpBranch %20
+         %20 = OpLabel
+         %59 = OpPhi %6 %19 %5 %55 %23
+         %30 = OpAccessChain %15 %29 %14
+         %31 = OpLoad %6 %30
+         %33 = OpULessThan %32 %59 %31
+               OpLoopMerge %22 %23 None
+               OpBranchConditional %33 %21 %22
+         %21 = OpLabel
+               OpBranch %35
+         %35 = OpLabel
+         %60 = OpPhi %6 %19 %21 %51 %36
+         %42 = OpLoad %6 %30
+         %43 = OpULessThan %32 %60 %42
+               OpLoopMerge %37 %36 None
+               OpBranchConditional %43 %36 %37
+         %36 = OpLabel
+         %48 = OpIAdd %6 %17 %60
+         %49 = OpAccessChain %15 %29 %44 %60
+               OpStore %49 %48
+         %51 = OpIAdd %6 %60 %44
+               OpBranch %35
+         %37 = OpLabel
+               OpStore %16 %59
+               OpBranch %23
+         %23 = OpLabel
+         %55 = OpIAdd %6 %59 %44
+               OpBranch %20
+         %22 = OpLabel
+               OpReturn
+               OpFunctionEnd
