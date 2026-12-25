@@ -11,6 +11,20 @@ template<typename T, typename U, typename V>
     return T{U(l * r), U(mulhi(l, r))};
 }
 
+template<typename T, typename U>
+static inline __attribute__((always_inline)) T spvMulExtended(uint l, uint r)
+{
+    ulong p = ulong(l) * ulong(r);
+    return T{U(p), U(p >> 32)};
+}
+
+template<typename T, typename U>
+static inline __attribute__((always_inline)) T spvMulExtended(int l, int r)
+{
+    long p = long(l) * long(r);
+    return T{U(p), U(p >> 32)};
+}
+
 struct _4
 {
     ulong _m0[1];
