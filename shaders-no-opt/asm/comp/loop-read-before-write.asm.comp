@@ -1,0 +1,48 @@
+OpCapability Shader
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %main "main"
+OpExecutionMode %main LocalSize 1 1 1
+OpName %buf "buf"
+OpName %x "x"
+OpName %i "i"
+OpDecorate %arr ArrayStride 4
+OpDecorate %Buf BufferBlock
+OpMemberDecorate %Buf 0 Offset 0
+OpDecorate %buf DescriptorSet 0
+OpDecorate %buf Binding 0
+%void = OpTypeVoid
+%fn = OpTypeFunction %void
+%bool = OpTypeBool
+%uint = OpTypeInt 32 0
+%int = OpTypeInt 32 1
+%i0 = OpConstant %int 0
+%u0 = OpConstant %uint 0
+%u1 = OpConstant %uint 1
+%u2 = OpConstant %uint 2
+%arr = OpTypeRuntimeArray %uint
+%Buf = OpTypeStruct %arr
+%ptr = OpTypePointer Uniform %Buf
+%uptr = OpTypePointer Uniform %uint
+%buf = OpVariable %ptr Uniform
+%main = OpFunction %void None %fn
+%entry = OpLabel
+%p0 = OpAccessChain %uptr %buf %i0 %i0
+%x = OpLoad %uint %p0
+OpBranch %head
+%head = OpLabel
+%i = OpPhi %uint %u0 %entry %next %cont
+OpLoopMerge %done %cont None
+OpBranch %test
+%test = OpLabel
+%c = OpULessThan %bool %i %u2
+OpBranchConditional %c %body %done
+%body = OpLabel
+%sum = OpIAdd %uint %x %u1
+OpStore %p0 %sum
+OpBranch %cont
+%cont = OpLabel
+%next = OpIAdd %uint %i %u1
+OpBranch %head
+%done = OpLabel
+OpReturn
+OpFunctionEnd

@@ -772,6 +772,9 @@ protected:
 	void register_global_read_dependencies(const SPIRBlock &func, uint32_t id);
 	void register_global_read_dependencies(const SPIRFunction &func, uint32_t id);
 	std::unordered_set<uint32_t> invalid_expressions;
+	// Forwarded expressions which are read in a deeper loop than where they were made, and how deep.
+	std::unordered_map<uint32_t, uint32_t> loop_read_levels;
+	bool emitting_loop_initializers = false;
 
 	void update_name_cache(std::unordered_set<std::string> &cache, std::string &name);
 

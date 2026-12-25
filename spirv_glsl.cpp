@@ -361,6 +361,7 @@ void CompilerGLSL::reset(uint32_t iteration_count)
 
 	// Clear invalid expression tracking.
 	invalid_expressions.clear();
+	loop_read_levels.clear();
 	composite_insert_overwritten.clear();
 	current_function = nullptr;
 
@@ -6051,6 +6052,8 @@ string CompilerGLSL::to_expression(uint32_t id, bool register_expression_read)
 		for (uint32_t dep : expr.expression_dependencies)
 			if (invalid_expressions.find(dep) != end(invalid_expressions))
 				handle_invalid_expression(dep);
+
+		register_loop_read(id);
 	}
 
 	if (register_expression_read)
@@ -19030,6 +19033,9 @@ std::string CompilerGLSL::undef_loop_variable_initializer_suffix(const SPIRVaria
 
 void CompilerGLSL::emit_while_loop_initializers(const SPIRBlock &block)
 {
+	ValueSaver<bool> initializers_saver(emitting_loop_initializers);
+	emitting_loop_initializers = true;
+
 	// While loops do not take initializers, so declare all of them outside.
 	for (auto &loop_var : block.loop_variables)
 	{
@@ -19042,6 +19048,9 @@ string CompilerGLSL::emit_for_loop_initializers(const SPIRBlock &block)
 {
 	if (block.loop_variables.empty())
 		return "";
+
+	ValueSaver<bool> initializers_saver(emitting_loop_initializers);
+	emitting_loop_initializers = true;
 
 	bool same_types = for_loop_initializers_are_same_type(block);
 	// We can only declare for loop initializers if all variables are of same type.
@@ -19379,6 +19388,45 @@ void CompilerGLSL::emit_hoisted_temporaries(SmallVector<pair<TypeID, ID>> &tempo
 			set<SPIRExpression>(mirror_id, to_name(mirror_id), tmp.first, true);
 			hoisted_temporaries.insert(mirror_id);
 		}
+	}
+}
+
+void CompilerGLSL::register_loop_read(uint32_t id)
+{
+	if (!expression_is_forwarded(id))
+		return;
+
+	// Loop initializers are only read once, before the loop.
+	uint32_t level = current_loop_level - uint32_t(emitting_loop_initializers);
+	if (level > get<SPIRExpression>(id).emitted_loop_level)
+	{
+		auto &read_level = loop_read_levels[id];
+		read_level = std::max(read_level, level);
+	}
+}
+
+// The next iteration of the loop reads a forwarded expression again. If the loop wrote to something
+// the expression depends on, that read must still see the old value, so it needs a temporary.
+void CompilerGLSL::force_temporary_loop_reads()
+{
+	for (auto &read : loop_read_levels)
+	{
+		if (read.second < current_loop_level ||
+		    get<SPIRExpression>(read.first).emitted_loop_level >= current_loop_level)
+			continue;
+
+		// If the expression itself becomes a temporary, what it depends on is only read there.
+		if (forced_temporaries.count(read.first) == 0)
+		{
+			if (invalid_expressions.count(read.first) != 0)
+				force_temporary_and_recompile(read.first);
+			for (uint32_t dep : get<SPIRExpression>(read.first).expression_dependencies)
+				if (invalid_expressions.count(dep) != 0 && forced_temporaries.count(dep) == 0)
+					force_temporary_and_recompile(dep);
+		}
+
+		// What is left is the read by the enclosing loop.
+		read.second = current_loop_level - 1;
 	}
 }
 
@@ -20160,6 +20208,7 @@ BlockID CompilerGLSL::emit_block_chain_inner(SPIRBlock &block)
 		else
 			end_scope();
 
+		force_temporary_loop_reads();
 		loop_level_saver.release();
 
 		// We cannot break out of two loops at once, so don't check for break; here.
