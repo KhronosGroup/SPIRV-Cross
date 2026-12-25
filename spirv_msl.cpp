@@ -8555,6 +8555,24 @@ void CompilerMSL::emit_custom_functions()
 			statement("return T{U(l * r), U(mulhi(l, r))};");
 			end_scope();
 			statement("");
+			if (msl_options.supports_msl_version(2, 2))
+			{
+				// Avoid [[clang::optnone]] and mulhi for scalar 32-bit multiplies so Metal can inline and fold them.
+				statement("template<typename T, typename U>");
+				statement(k_force_inline, " T spvMulExtended(uint l, uint r)");
+				begin_scope();
+				statement("ulong p = ulong(l) * ulong(r);");
+				statement("return T{U(p), U(p >> 32)};");
+				end_scope();
+				statement("");
+				statement("template<typename T, typename U>");
+				statement(k_force_inline, " T spvMulExtended(int l, int r)");
+				begin_scope();
+				statement("long p = long(l) * long(r);");
+				statement("return T{U(p), U(p >> 32)};");
+				end_scope();
+				statement("");
+			}
 			break;
 
 		case SPVFuncImplSetMeshOutputsEXT:
