@@ -1,0 +1,44 @@
+#version 450
+#extension GL_EXT_buffer_reference2 : require
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+
+layout(buffer_reference) buffer Node;
+
+layout(buffer_reference, buffer_reference_align = 8, std430) buffer Node
+{
+    Node next;
+    int value;
+};
+
+layout(set = 0, binding = 0, std430) buffer SSBO
+{
+    Node head;
+    int sum;
+} _13;
+
+void main()
+{
+    Node _49;
+    int _50;
+    _50 = 0;
+    _49 = _13.head;
+    int _30;
+    Node _34;
+    for (;;)
+    {
+        _30 = _50 + _49.value;
+        _34 = _49.next;
+        if (_34.value != 0)
+        {
+            _50 = _30;
+            _49 = _34;
+        }
+        else
+        {
+            break;
+        }
+    }
+    _13.sum = _30;
+    _13.head = _34;
+}
+
