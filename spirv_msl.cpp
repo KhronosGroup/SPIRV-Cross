@@ -17551,6 +17551,8 @@ void CompilerMSL::replace_illegal_names()
 	auto &keywords = get_reserved_keyword_set();
 	auto &illegal_func_names = get_illegal_func_names();
 
+	replace_illegal_result_names(keywords, "", "0");
+
 	ir.for_each_typed_id<SPIRVariable>([&](uint32_t self, SPIRVariable &) {
 		auto *meta = ir.find_meta(self);
 		if (!meta)
