@@ -6203,7 +6203,17 @@ SmallVector<ConstantID> CompilerGLSL::get_composite_constant_ids(ConstantID cons
 		if (is_matrix(type))
 			return SmallVector<ConstantID>(constant->m.id);
 		if (is_vector(type))
+		{
+			// ConstantVector only has room for four components, so long vectors keep their
+			// constituents in subconstants instead.
+			if (type.vecsize > 4)
+			{
+				if (constant->subconstants.size() != type.vecsize)
+					SPIRV_CROSS_THROW("Long vector constant does not have per-component constituents.");
+				return constant->subconstants;
+			}
 			return SmallVector<ConstantID>(constant->m.c[0].id);
+		}
 		SPIRV_CROSS_THROW("Unexpected scalar constant!");
 	}
 	if (!const_composite_insert_ids.count(const_id))
@@ -6232,8 +6242,16 @@ void CompilerGLSL::fill_composite_constant(SPIRConstant &constant, TypeID type_i
 	else if (is_vector(type))
 	{
 		constant.m.c[0].vecsize = type.vecsize;
-		for (uint32_t i = 0; i < type.vecsize; ++i)
-			constant.m.c[0].id[i] = initializers[i];
+		if (type.vecsize > 4)
+		{
+			// ConstantVector::id only has room for four components.
+			constant.subconstants = initializers;
+		}
+		else
+		{
+			for (uint32_t i = 0; i < type.vecsize; ++i)
+				constant.m.c[0].id[i] = initializers[i];
+		}
 	}
 	else
 		SPIRV_CROSS_THROW("Unexpected scalar in SpecConstantOp CompositeInsert!");

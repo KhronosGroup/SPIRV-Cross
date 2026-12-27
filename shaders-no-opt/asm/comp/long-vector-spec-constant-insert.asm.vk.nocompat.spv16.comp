@@ -1,0 +1,41 @@
+; SPIR-V
+; Version: 1.6
+; Generator: Khronos Glslang Reference Front End; 11
+; Bound: 32
+; Schema: 0
+               OpCapability Shader
+               OpCapability LongVectorEXT
+               OpExtension "SPV_EXT_long_vector"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %s430
+               OpExecutionMode %main LocalSize 1 1 1
+               OpSource GLSL 450
+               OpSourceExtension "GL_EXT_long_vector"
+               OpName %main "main"
+               OpName %SSBO430 "SSBO430"
+               OpMemberName %SSBO430 0 "v16"
+               OpName %s430 "s430"
+               OpDecorate %SSBO430 Block
+               OpMemberDecorate %SSBO430 0 Offset 0
+               OpDecorate %s430 Binding 0
+               OpDecorate %s430 DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+   %v16float = OpTypeVector %float 16
+    %SSBO430 = OpTypeStruct %v16float
+%_ptr_StorageBuffer_SSBO430 = OpTypePointer StorageBuffer %SSBO430
+       %s430 = OpVariable %_ptr_StorageBuffer_SSBO430 StorageBuffer
+        %int = OpTypeInt 32 1
+      %int_0 = OpConstant %int 0
+%_ptr_StorageBuffer_v16float = OpTypePointer StorageBuffer %v16float
+    %float_1 = OpConstant %float 1
+    %float_2 = OpConstant %float 2
+         %18 = OpConstantComposite %v16float %float_1 %float_1 %float_1 %float_1 %float_1 %float_1 %float_1 %float_1 %float_1 %float_1 %float_1 %float_1 %float_1 %float_1 %float_1 %float_1
+         %19 = OpSpecConstantOp %v16float CompositeInsert %float_2 %18 15
+       %main = OpFunction %void None %3
+          %5 = OpLabel
+         %20 = OpAccessChain %_ptr_StorageBuffer_v16float %s430 %int_0
+               OpStore %20 %19
+               OpReturn
+               OpFunctionEnd
