@@ -3335,8 +3335,27 @@ void CompilerGLSL::emit_entry_point_declarations()
 {
 }
 
+void CompilerGLSL::replace_illegal_result_names(const unordered_set<string> &keywords, const char *prefix,
+                                                const char *suffix)
+{
+	// Instruction results have OpName metadata before they have an IR expression.
+	// On a subsequent compile they can still have an expression from the previous pass.
+	for (auto &entry : ir.meta)
+	{
+		auto &name = entry.second.decoration.alias;
+		if (name.empty() || keywords.count(name) == 0 || entry.first >= ir.ids.size())
+			continue;
+
+		auto type = ir.ids[entry.first].get_type();
+		if (type == TypeNone || type == TypeExpression || type == TypeAccessChain)
+			name = join(prefix, name, suffix);
+	}
+}
+
 void CompilerGLSL::replace_illegal_names(const unordered_set<string> &keywords)
 {
+	replace_illegal_result_names(keywords, "_", "");
+
 	ir.for_each_typed_id<SPIRVariable>([&](uint32_t, const SPIRVariable &var) {
 		if (is_hidden_variable(var))
 			return;

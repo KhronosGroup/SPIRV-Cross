@@ -919,6 +919,8 @@ protected:
 
 	virtual void replace_illegal_names();
 	void replace_illegal_names(const std::unordered_set<std::string> &keywords);
+	void replace_illegal_result_names(const std::unordered_set<std::string> &keywords, const char *prefix,
+	                                  const char *suffix);
 	virtual void emit_entry_point_declarations();
 
 	void replace_fragment_output(SPIRVariable &var);
