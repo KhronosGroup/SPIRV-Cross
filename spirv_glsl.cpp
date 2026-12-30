@@ -2758,7 +2758,8 @@ std::string CompilerGLSL::to_buffer_pointer_name_prefix(uint32_t ptr_id) const
 	auto itr = std::find_if(descriptor_heap_types.begin(), descriptor_heap_types.end(),
 		[&](const DescriptorHeapMeta &meta) { return meta.buffer_pointer_id == ptr_id; });
 
-	assert(itr != descriptor_heap_types.end());
+	if (itr == descriptor_heap_types.end())
+		SPIRV_CROSS_THROW("BufferPointerEXT was not resolved to a descriptor heap block type.");
 
 	auto name = to_name(itr->data_type);
 
