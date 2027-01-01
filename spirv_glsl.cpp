@@ -15422,6 +15422,7 @@ void CompilerGLSL::emit_instruction(const Instruction &instruction)
 
 	// Geometry shaders
 	case OpEmitVertex:
+		emit_fixup();
 		statement("EmitVertex();");
 		break;
 
@@ -15439,6 +15440,7 @@ void CompilerGLSL::emit_instruction(const Instruction &instruction)
 		auto stream_expr = to_expression(ops[0]);
 		if (expression_type(ops[0]).basetype != SPIRType::Int)
 			stream_expr = join("int(", stream_expr, ")");
+		emit_fixup();
 		statement("EmitStreamVertex(", stream_expr, ");");
 		break;
 	}
@@ -19939,7 +19941,7 @@ BlockID CompilerGLSL::emit_block_chain_inner(SPIRBlock &block)
 		for (auto &line : current_function->fixup_hooks_out)
 			line();
 
-		if (processing_entry_point)
+		if (processing_entry_point && get_execution_model() != ExecutionModelGeometry)
 			emit_fixup();
 
 		auto &cfg = get_cfg_for_current_function();
