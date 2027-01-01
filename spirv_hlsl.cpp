@@ -2929,6 +2929,14 @@ void CompilerHLSL::emit_geometry_stream_append()
 		    }
 	    });
 
+	if (active_output_builtins.get(BuiltInPosition))
+	{
+		if (options.vertex.flip_vert_y)
+			statement("stage_output.gl_Position.y = -stage_output.gl_Position.y;");
+		if (options.vertex.fixup_clipspace)
+			statement("stage_output.gl_Position.z = (stage_output.gl_Position.z + stage_output.gl_Position.w) * 0.5;");
+	}
+
 	statement("geometry_stream.Append(stage_output);");
 	end_scope();
 }
