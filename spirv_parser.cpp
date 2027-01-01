@@ -219,6 +219,8 @@ void Parser::parse(const Instruction &instruction)
 
 	case OpString:
 	{
+		if (length < 2)
+			SPIRV_CROSS_THROW("Invalid arguments for OpString.");
 		set<SPIRString>(ops[0], extract_string(ir.spirv, instruction.offset + 1));
 		break;
 	}
