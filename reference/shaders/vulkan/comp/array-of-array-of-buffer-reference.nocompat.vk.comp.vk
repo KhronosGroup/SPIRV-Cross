@@ -1,0 +1,38 @@
+#version 450
+#extension GL_EXT_buffer_reference2 : require
+layout(local_size_x = 1, local_size_y = 1, local_size_z = 1) in;
+
+layout(buffer_reference) buffer Block;
+layout(buffer_reference) buffer Table;
+
+layout(buffer_reference, buffer_reference_align = 8, std430) buffer Block
+{
+    float v;
+};
+
+layout(buffer_reference, buffer_reference_align = 8, std430) buffer Table
+{
+    Block blocks[2][3];
+};
+
+layout(set = 0, binding = 0, std430) buffer SSBO
+{
+    Table table;
+    uint index;
+    float result;
+} _22;
+
+void main()
+{
+    Table _27 = _22.table;
+    Block _30[2][3] = _27.blocks;
+    Block blocks[2][3];
+    blocks[0][0] = _30[0][0];
+    blocks[0][1] = _30[0][1];
+    blocks[0][2] = _30[0][2];
+    blocks[1][0] = _30[1][0];
+    blocks[1][1] = _30[1][1];
+    blocks[1][2] = _30[1][2];
+    _22.result = blocks[1][_22.index].v;
+}
+

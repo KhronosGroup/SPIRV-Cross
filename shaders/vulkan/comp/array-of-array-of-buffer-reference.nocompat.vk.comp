@@ -1,0 +1,27 @@
+#version 450
+#extension GL_EXT_buffer_reference : require
+layout(local_size_x = 1) in;
+
+layout(buffer_reference, std430, buffer_reference_align = 8) buffer Block
+{
+	float v;
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 8) buffer Table
+{
+	Block blocks[2][3];
+};
+
+layout(set = 0, binding = 0, std430) buffer SSBO
+{
+	Table table;
+	uint index;
+	float result;
+};
+
+void main()
+{
+	// Arrays of arrays of buffer references are loaded as a whole, and indexed.
+	Block blocks[2][3] = table.blocks;
+	result = blocks[1][index].v;
+}
