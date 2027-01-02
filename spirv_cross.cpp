@@ -1398,7 +1398,8 @@ const SPIRType &Compiler::get_type_from_variable(VariableID id) const
 uint32_t Compiler::get_pointee_type_id(uint32_t type_id) const
 {
 	auto *p_type = &get<SPIRType>(type_id);
-	if (p_type->pointer)
+	// An array of pointers is marked as a pointer like its elements, but it is not a pointer itself.
+	if (p_type->pointer && !is_array(*p_type))
 	{
 		assert(p_type->parent_type);
 		type_id = p_type->parent_type;
@@ -1409,7 +1410,8 @@ uint32_t Compiler::get_pointee_type_id(uint32_t type_id) const
 const SPIRType &Compiler::get_pointee_type(const SPIRType &type) const
 {
 	auto *p_type = &type;
-	if (p_type->pointer)
+	// An array of pointers is marked as a pointer like its elements, but it is not a pointer itself.
+	if (p_type->pointer && !is_array(*p_type))
 	{
 		assert(p_type->parent_type);
 		p_type = &get<SPIRType>(p_type->parent_type);
